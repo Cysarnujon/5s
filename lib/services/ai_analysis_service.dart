@@ -1,0 +1,365 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../models/audit_models.dart';
+
+class AiAnalysisService {
+  static Future<AiAnalysisResult> analyzeAudit(
+    AuditRecord audit, {
+    String apiKey = '',
+    String provider = 'openai',
+  }) async {
+    if (apiKey.trim().isNotEmpty) {
+      try {
+        final remote = await _callExternalAi(audit, apiKey.trim(), provider);
+        if (remote != null) return remote;
+      } catch (_) {
+        // Fallback automático para o motor local offline sem travar o app
+      }
+    }
+    return _runDeterministicOfflineAnalysis(audit);
+  }
+
+  static AiAnalysisResult _runDeterministicOfflineAnalysis(AuditRecord audit) {
+    final catStats = audit.categories.map((cat) {
+      return MapEntry(cat, audit.categoryPercent(cat.id));
+    }).toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+
+    final lowest = catStats.first;
+    final secondLowest = catStats.length > 1 ? catStats[1] : catStats.first;
+
+    // 1. Problemas REALMENTE registrados nos dados (sem invenção)
+    final recordedProblems = <String>[];
+    for (final ans in audit.answers) {
+      if (ans.hasRecordedProblem ||
+          ans.score <= 2 ||
+          ans.observation.trim().isNotEmpty) {
+        if (ans.score <= 3 || ans.hasRecordedProblem) {
+          final obs = ans.observation.trim().isNotEmpty
+              ? ' — Obs: "${ans.observation.trim()}"'
+              : '';
+          recordedProblems.add(
+              'Nota ${ans.score}/5 em "${ans.questionText}"$obs');
+        }
+      }
+    }
+    if (audit.generalObservation.trim().isNotEmpty) {
+      recordedProblems.add(
+          'Observação geral registrada: "${audit.generalObservation.trim()}"');
+    }
+
+    // 2. Pontos fortes reais (>= 85%)
+    final strengths = <String>[
+      'Conformidade geral de ${audit.overallPercent.toStringAsFixed(0)}% (${audit.compliantCount} de ${audit.answers.length} itens conformes).',
+    ];
+    for (final entry in catStats.where((e) => e.value >= 85)) {
+      strengths.add(
+          '${entry.key.name} (${entry.key.code}) bem mantida: ${entry.value.toStringAsFixed(0)}%.');
+    }
+
+    // 3. Hipóteses de causas possíveis (claramente marcadas como hipóteses)
+    final possibleCauses = <String>[];
+    final recommendations = <String>[];
+
+    for (final entry in catStats.where((e) => e.value < 85)) {
+      switch (entry.key.id) {
+        case 'seiri':
+          possibleCauses.add(
+              '[Hipótese - Utilização] Acúmulo de itens sem critério de descarte ou falta de revisão periódica.');
+          recommendations.add(
+              'Aplicar triagem (cartão vermelho) para separar itens necessários de obsoletos.');
+          break;
+        case 'seiton':
+          possibleCauses.add(
+              '[Hipótese - Organização] Falta de endereçamento visual fixo ou layout inadequado à frequência de uso.');
+          recommendations.add(
+              'Identificar locais e materiais com etiquetas e organizar por frequência de uso.');
+          break;
+        case 'seiso':
+          possibleCauses.add(
+              '[Hipótese - Limpeza] Rotina de limpeza reativa ou fontes de sujeira ainda não bloqueadas.');
+          recommendations.add(
+              'Definir checklist rápido diário de limpeza e eliminar focos de sujeira.');
+          break;
+        case 'seiketsu':
+          possibleCauses.add(
+              '[Hipótese - Padronização] Ausência de procedimentos visuais documentados ou critérios claros de verificação.');
+          recommendations.add(
+              'Criar padrões visuais (fotos de referência/POP) e reforçar rotina de verificação.');
+          break;
+        case 'shitsuke':
+          possibleCauses.add(
+              '[Hipótese - Disciplina] Falta de acompanhamento contínuo dos combinados e de auditorias recorrentes.');
+          recommendations.add(
+              'Estabelecer inspeções periódicas curtas e envolver os responsáveis no fechamento das ações.');
+          break;
+        default:
+          possibleCauses.add(
+              '[Hipótese - ${entry.key.name}] Desvio nos critérios avaliados abaixo de 85%.');
+          recommendations.add(
+              'Revisar os itens com menor pontuação em ${entry.key.name} e definir responsável.');
+      }
+    }
+
+    if (recommendations.isEmpty) {
+      recommendations.add(
+          'Manter a rotina atual de auditorias e compartilhar boas práticas com outras áreas.');
+    }
+
+    final diagnosis = lowest.value < 85
+        ? 'O principal ponto de atenção identificado nos dados é ${lowest.key.name} (${lowest.key.code}), com ${lowest.value.toStringAsFixed(0)}% de conformidade, seguido por ${secondLowest.key.name} (${secondLowest.value.toStringAsFixed(0)}%).'
+        : 'A área "${audit.area}" atingiu ${audit.overallPercent.toStringAsFixed(0)}% de conformidade geral, sem desvios críticos registrados.';
+
+    final priorityOrder = lowest.value < 85
+        ? 'Corrigir primeiro ${lowest.key.name} (${lowest.key.code}) e em seguida revisar ${secondLowest.key.name}.'
+        : 'Manter a disciplina atual e acompanhar preventivamente.';
+
+    final nextDays = audit.overallPercent < 65
+        ? 15
+        : (audit.overallPercent < 85 ? 30 : 45);
+
+    return AiAnalysisResult(
+      diagnosis: diagnosis,
+      recordedProblems: recordedProblems,
+      possibleCauses: possibleCauses,
+      strengths: strengths,
+      recommendations: recommendations,
+      priorityOrder: priorityOrder,
+      nextAuditDays: nextDays,
+      generatedByExternalAi: false,
+    );
+  }
+
+  static Future<AiAnalysisResult?> _callExternalAi(
+    AuditRecord audit,
+    String apiKey,
+    String provider,
+  ) async {
+    final payload = {
+      'area': audit.area,
+      'mode': audit.mode.label,
+      'overallPercent': audit.overallPercent.round(),
+      'generalObservation': audit.generalObservation,
+      'categories': audit.categories
+          .map((c) => {
+                'name': '${c.code} - ${c.name}',
+                'percent': audit.categoryPercent(c.id).round(),
+              })
+          .toList(),
+      'answers': audit.answers
+          .map((a) => {
+                'question': a.questionText,
+                'score': a.score,
+                'hasRecordedProblem': a.hasRecordedProblem,
+                'observation': a.observation,
+              })
+          .toList(),
+    };
+
+    const systemInstruction =
+        'Você é um especialista em Auditoria 5S e Qualidade. '
+        'REGRA CRÍTICA: Separe estritamente "recordedProblems" (apenas problemas e observações literalmente presentes no JSON) '
+        'de "possibleCauses" (hipóteses plausíveis que NÃO foram confirmadas nos dados). Não invente fatos. '
+        'Responda APENAS JSON válido com as chaves: '
+        'diagnosis (string), recordedProblems (string[]), possibleCauses (string[]), '
+        'strengths (string[]), recommendations (string[]), priorityOrder (string), nextAuditDays (int).';
+
+    String? content;
+    if (provider == 'gemini') {
+      final uri = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey');
+      final res = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'contents': [
+                {
+                  'parts': [
+                    {
+                      'text':
+                          '$systemInstruction\n\nDados da auditoria:\n${jsonEncode(payload)}'
+                    }
+                  ]
+                }
+              ],
+              'generationConfig': {'responseMimeType': 'application/json'}
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        content = data['candidates']?[0]?['content']?['parts']?[0]?['text']
+            as String?;
+      }
+    } else {
+      final res = await http
+          .post(
+            Uri.parse('https://api.openai.com/v1/chat/completions'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $apiKey',
+            },
+            body: jsonEncode({
+              'model': 'gpt-4o-mini',
+              'response_format': {'type': 'json_object'},
+              'messages': [
+                {'role': 'system', 'content': systemInstruction},
+                {'role': 'user', 'content': jsonEncode(payload)},
+              ],
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        content = data['choices']?[0]?['message']?['content'] as String?;
+      }
+    }
+
+    if (content == null) return null;
+    final parsed = jsonDecode(content) as Map<String, dynamic>;
+    return AiAnalysisResult.fromJson({
+      ...parsed,
+      'generatedByExternalAi': true,
+    });
+  }
+
+  static List<ActionTask> generateActionPlan(AuditRecord audit) {
+    final analysis = audit.analysis ?? _runDeterministicOfflineAnalysis(audit);
+    final tasks = <ActionTask>[];
+    final now = DateTime.now();
+
+    final catPercents = audit.categories
+        .map((c) => MapEntry(c, audit.categoryPercent(c.id)))
+        .toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+
+    int idx = 0;
+    for (final rec in analysis.recommendations) {
+      final isHigh = idx < 2 && catPercents.first.value < 85;
+      final days = idx == 0 ? 3 : (idx == 1 ? 5 : 7);
+      tasks.add(
+        ActionTask(
+          id: '${audit.id}_t_$idx',
+          auditId: audit.id,
+          area: audit.area,
+          title: rec,
+          priority: isHigh ? 'Alta' : 'Média',
+          responsible: audit.auditor,
+          dueDate: now.add(Duration(days: days)),
+        ),
+      );
+      idx++;
+    }
+
+    tasks.add(
+      ActionTask(
+        id: '${audit.id}_t_reavaliar',
+        auditId: audit.id,
+        area: audit.area,
+        title: 'Realizar nova auditoria de acompanhamento (${audit.area})',
+        priority: 'Média',
+        responsible: audit.auditor,
+        dueDate: now.add(Duration(days: analysis.nextAuditDays)),
+      ),
+    );
+    return tasks;
+  }
+
+  static Future<String> askConsultant(
+    String question, {
+    AuditRecord? latestAudit,
+    String apiKey = '',
+    String provider = 'openai',
+  }) async {
+    final q = question.toLowerCase();
+    if (apiKey.trim().isNotEmpty) {
+      try {
+        final contextText = latestAudit == null
+            ? 'Sem auditoria recente.'
+            : 'Última auditoria: área ${latestAudit.area}, conformidade ${latestAudit.overallPercent.round()}%.';
+        if (provider == 'gemini') {
+          final uri = Uri.parse(
+              'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey.trim()}');
+          final res = await http
+              .post(
+                uri,
+                headers: {'Content-Type': 'application/json'},
+                body: jsonEncode({
+                  'contents': [
+                    {
+                      'parts': [
+                        {
+                          'text':
+                              'Você é um Consultor 5S prático em português. $contextText Pergunta: $question'
+                        }
+                      ]
+                    }
+                  ]
+                }),
+              )
+              .timeout(const Duration(seconds: 15));
+          if (res.statusCode == 200) {
+            final d = jsonDecode(res.body);
+            final t = d['candidates']?[0]?['content']?['parts']?[0]?['text'];
+            if (t is String && t.isNotEmpty) return t;
+          }
+        } else {
+          final res = await http
+              .post(
+                Uri.parse('https://api.openai.com/v1/chat/completions'),
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': 'Bearer ${apiKey.trim()}',
+                },
+                body: jsonEncode({
+                  'model': 'gpt-4o-mini',
+                  'messages': [
+                    {
+                      'role': 'system',
+                      'content':
+                          'Você é um Consultor 5S prático em português. $contextText'
+                    },
+                    {'role': 'user', 'content': question},
+                  ],
+                }),
+              )
+              .timeout(const Duration(seconds: 15));
+          if (res.statusCode == 200) {
+            final d = jsonDecode(res.body);
+            final t = d['choices']?[0]?['message']?['content'];
+            if (t is String && t.isNotEmpty) return t;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (q.contains('seiri') || q.contains('utiliza')) {
+      return 'Seiri (Utilização): Separe o que é necessário do desnecessário. Dica prática: use a regra dos 30 dias — se não usou recentemente e não tem uso crítico programado, descarte, doe ou remova do posto.';
+    }
+    if (q.contains('seiton') || q.contains('organiza')) {
+      return 'Seiton (Organização): "Um lugar para cada coisa e cada coisa no seu lugar." Use etiquetas, demarcações visuais e deixe mais perto o que você usa todos os dias.';
+    }
+    if (q.contains('seiso') || q.contains('limp')) {
+      return 'Seiso (Limpeza): Limpar também é inspecionar! Além de remover sujeira, identifique de onde ela vem para eliminar a causa raiz.';
+    }
+    if (q.contains('seiketsu') || q.contains('padron')) {
+      return 'Seiketsu (Padronização): Transforme o que deu certo nos 3 primeiros sensos em regra visual simples (fotos de referência, cores e checklists curtos).';
+    }
+    if (q.contains('shitsuke') || q.contains('disciplin')) {
+      return 'Shitsuke (Disciplina): Crie hábitos sustentáveis com auditorias rápidas (10 min por semana) e acompanhe o fechamento dos planos de ação.';
+    }
+    if (latestAudit != null &&
+        (q.contains('melhor') ||
+            q.contains('nota') ||
+            q.contains('prioridade'))) {
+      final analysis =
+          latestAudit.analysis ?? _runDeterministicOfflineAnalysis(latestAudit);
+      return 'Com base na sua auditoria "${latestAudit.area}" (${latestAudit.overallPercent.toStringAsFixed(0)}%):\n\n'
+          '• Diagnóstico: ${analysis.diagnosis}\n'
+          '• Prioridade: ${analysis.priorityOrder}\n'
+          '• Próxima ação recomendada: ${analysis.recommendations.first}';
+    }
+    return 'Sou seu Consultor 5S! Pergunte sobre Seiri (Utilização), Seiton (Organização), Seiso (Limpeza), Seiketsu (Padronização), Shitsuke (Disciplina) ou peça orientação sobre sua última auditoria.';
+  }
+}

@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import '../models/audit_models.dart';
 import '../services/export_service.dart';
 import '../widgets/five_s_widgets.dart';
+import 'item_action_screens.dart';
 
 class NewAuditScreen extends StatefulWidget {
   final AuditMode initialMode;
@@ -29,6 +30,7 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
   final _obsCtrl = TextEditingController();
   final _picker = ImagePicker();
   late Map<String, QuestionScore> _answers;
+  final List<SenseItemRecord> _itemRecords = [];
   int _tab = 0; // 0 = Geral, 1 = Detalhes
 
   @override
@@ -79,6 +81,33 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
     }
   }
 
+  Future<void> _openItemRegister(CategoryCriteria cat,
+      {SenseItemRecord? editing}) async {
+    final res = await Navigator.push<SenseItemRecord>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SenseItemRegisterScreen(
+          category: cat,
+          initialRecord: editing,
+        ),
+      ),
+    );
+    if (res != null && mounted) {
+      setState(() {
+        if (editing != null) {
+          final idx = _itemRecords.indexWhere((e) => e.id == editing.id);
+          if (idx >= 0) {
+            _itemRecords[idx] = res;
+          } else {
+            _itemRecords.add(res);
+          }
+        } else {
+          _itemRecords.add(res);
+        }
+      });
+    }
+  }
+
   void _finish() {
     final record = AuditRecord(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
@@ -92,6 +121,7 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
       createdAt: DateTime.now(),
       categories: _template.categories,
       answers: _answers.values.toList(),
+      itemRecords: List.from(_itemRecords),
       generalObservation: _obsCtrl.text.trim(),
     );
     Navigator.pop(context, record);
@@ -189,6 +219,10 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
             final avg = _categoryAvgFive(cat);
             final shortCode =
                 cat.code.length >= 2 ? cat.code.substring(0, 2) : cat.code;
+            final catItems = _itemRecords
+                .where((r) => r.categoryId == cat.id)
+                .toList();
+
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               decoration: BoxDecoration(
@@ -209,97 +243,173 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
                 ),
                 title: Text(cat.name,
                     style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(cat.subtitle,
-                    style: const TextStyle(
-                        color: AppColors.textMuted, fontSize: 12)),
+                subtitle: Text(
+                  catItems.isEmpty
+                      ? cat.subtitle
+                      : '${cat.subtitle} • ${catItems.length} item(ns) registrado(s)',
+                  style: const TextStyle(
+                      color: AppColors.textMuted, fontSize: 12),
+                ),
                 trailing: Text(
                   '${avg.toStringAsFixed(1)}/5',
                   style: TextStyle(
                       color: avg >= 4 ? AppColors.green : AppColors.yellow,
                       fontWeight: FontWeight.bold),
                 ),
-                children: cat.questions.map((q) {
-                  final ans = _answers[q.id]!;
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(q.text, style: const TextStyle(fontSize: 13)),
-                        const SizedBox(height: 8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: List.generate(6, (score) {
-                            final selected = ans.score == score;
-                            return ChoiceChip(
-                              label: Text('$score'),
-                              selected: selected,
-                              selectedColor: score >= 4
-                                  ? AppColors.green
-                                  : (score == 3
-                                      ? AppColors.yellow
-                                      : AppColors.red),
-                              onSelected: (_) {
-                                setState(() {
-                                  _answers[q.id] = ans.copyWith(
-                                    score: score,
-                                    hasRecordedProblem: score <= 2,
-                                  );
-                                });
-                              },
-                            );
-                          }),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: cat.color),
                         ),
-                        Row(
+                        onPressed: () => _openItemRegister(cat),
+                        icon: Icon(Icons.add_circle_outline, color: cat.color),
+                        label: Text(
+                          'Registrar situação / item com opções (${cat.name})',
+                          style: TextStyle(color: cat.color, fontSize: 12),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (catItems.isNotEmpty)
+                    ...catItems.map(
+                      (item) => Container(
+                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Row(
                           children: [
-                            TextButton.icon(
-                              onPressed: () => _pickPhoto(q.id),
-                              icon: const Icon(Icons.camera_alt, size: 16),
-                              label: Text(ans.photoPath == null
-                                  ? 'Evidência (Foto)'
-                                  : 'Foto anexada ✓'),
-                            ),
-                            const Spacer(),
-                            Checkbox(
-                              value: ans.hasRecordedProblem,
-                              onChanged: (v) {
-                                setState(() {
-                                  _answers[q.id] = ans.copyWith(
-                                      hasRecordedProblem: v ?? false);
-                                });
-                              },
-                            ),
-                            const Text('Registrar problema',
-                                style: TextStyle(fontSize: 12)),
-                          ],
-                        ),
-                        if (ans.photoPath != null &&
-                            File(ans.photoPath!).existsSync())
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.file(
-                                File(ans.photoPath!),
-                                height: 80,
-                                width: double.infinity,
-                                fit: BoxFit.cover,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.itemIdentified,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Ações: ${item.allChosenActions.join(", ")}',
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.textMuted),
+                                  ),
+                                  Text(
+                                    'Prazo: ${formatDateBr(item.deadlineDate)}',
+                                    style: const TextStyle(
+                                        fontSize: 11, color: AppColors.green),
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
-                        TextField(
-                          decoration: const InputDecoration(
-                            hintText: 'Observação específica (opcional)',
-                            isDense: true,
-                          ),
-                          onChanged: (val) {
-                            _answers[q.id] = ans.copyWith(observation: val);
-                          },
+                            IconButton(
+                              icon: const Icon(Icons.edit, size: 18),
+                              onPressed: () =>
+                                  _openItemRegister(cat, editing: item),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline,
+                                  size: 18, color: AppColors.red),
+                              onPressed: () => setState(() =>
+                                  _itemRecords.removeWhere(
+                                      (e) => e.id == item.id)),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  );
-                }).toList(),
+                  ...cat.questions.map((q) {
+                    final ans = _answers[q.id]!;
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(q.text, style: const TextStyle(fontSize: 13)),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: List.generate(6, (score) {
+                              final selected = ans.score == score;
+                              return ChoiceChip(
+                                label: Text('$score'),
+                                selected: selected,
+                                selectedColor: score >= 4
+                                    ? AppColors.green
+                                    : (score == 3
+                                        ? AppColors.yellow
+                                        : AppColors.red),
+                                onSelected: (_) {
+                                  setState(() {
+                                    _answers[q.id] = ans.copyWith(
+                                      score: score,
+                                      hasRecordedProblem: score <= 2,
+                                    );
+                                  });
+                                },
+                              );
+                            }),
+                          ),
+                          Row(
+                            children: [
+                              TextButton.icon(
+                                onPressed: () => _pickPhoto(q.id),
+                                icon: const Icon(Icons.camera_alt, size: 16),
+                                label: Text(ans.photoPath == null
+                                    ? 'Evidência (Foto)'
+                                    : 'Foto anexada ✓'),
+                              ),
+                              const Spacer(),
+                              Checkbox(
+                                value: ans.hasRecordedProblem,
+                                onChanged: (v) {
+                                  setState(() {
+                                    _answers[q.id] = ans.copyWith(
+                                        hasRecordedProblem: v ?? false);
+                                  });
+                                },
+                              ),
+                              const Text('Registrar problema',
+                                  style: TextStyle(fontSize: 12)),
+                            ],
+                          ),
+                          if (ans.photoPath != null &&
+                              File(ans.photoPath!).existsSync())
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.file(
+                                  File(ans.photoPath!),
+                                  height: 80,
+                                  width: double.infinity,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                            ),
+                          TextField(
+                            decoration: const InputDecoration(
+                              hintText: 'Observação específica (opcional)',
+                              isDense: true,
+                            ),
+                            onChanged: (val) {
+                              _answers[q.id] = ans.copyWith(observation: val);
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
               ),
             );
           }),
@@ -412,6 +522,22 @@ class AuditResultScreen extends StatelessWidget {
               ],
             ),
           ),
+          if (audit.itemRecords.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            const Text('Registros e Decisões por Senso',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            ...audit.itemRecords.map(
+              (r) => Card(
+                color: AppColors.card,
+                child: ListTile(
+                  title: Text('${r.senseName}: ${r.itemIdentified}'),
+                  subtitle: Text(
+                      'Decisão: ${r.decision}\nPrazo: ${formatDateBr(r.deadlineDate)}'),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 18),
           const Text('Por Senso / Critério',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
@@ -567,7 +693,7 @@ class AiAnalysisScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           _sectionCard(
-            title: '1. Problemas Reais Registrados',
+            title: '1. Problemas e Itens Reais Registrados',
             icon: Icons.fact_check,
             color: AppColors.red,
             items: analysis.recordedProblems.isEmpty

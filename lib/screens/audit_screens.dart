@@ -9,6 +9,8 @@ class NewAuditScreen extends StatefulWidget {
   final List<AuditTemplate> templates;
   final AuditTemplate initialTemplate;
   final String auditorName;
+  final String? initialArea;
+  final String? initialDescription;
 
   const NewAuditScreen({
     super.key,
@@ -16,6 +18,8 @@ class NewAuditScreen extends StatefulWidget {
     required this.templates,
     required this.initialTemplate,
     required this.auditorName,
+    this.initialArea,
+    this.initialDescription,
   });
 
   @override
@@ -25,7 +29,7 @@ class NewAuditScreen extends StatefulWidget {
 class _NewAuditScreenState extends State<NewAuditScreen> {
   late AuditTemplate _template;
   late TextEditingController _areaCtrl;
-  final _obsCtrl = TextEditingController();
+  late TextEditingController _obsCtrl;
   late Map<String, QuestionScore> _answers;
   final List<SenseItemRecord> _itemRecords = [];
   int _tab = 0; // 0 = Geral, 1 = Detalhes
@@ -34,7 +38,12 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
   void initState() {
     super.initState();
     _template = widget.initialTemplate;
-    _areaCtrl = TextEditingController(text: _template.areaDefault);
+    _areaCtrl = TextEditingController(
+      text: (widget.initialArea != null && widget.initialArea!.isNotEmpty)
+          ? widget.initialArea!
+          : _template.areaDefault,
+    );
+    _obsCtrl = TextEditingController(text: widget.initialDescription ?? '');
     _initAnswers();
   }
 
@@ -182,7 +191,6 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
                   setState(() {
                     _template =
                         widget.templates.firstWhere((t) => t.id == id);
-                    _areaCtrl.text = _template.areaDefault;
                     _initAnswers();
                     _itemRecords.clear();
                   });
@@ -191,7 +199,7 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          const Text('Selecione a área / ambiente:',
+          const Text('Área / Ambiente selecionado:',
               style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
           const SizedBox(height: 6),
           TextField(
@@ -218,9 +226,8 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
                 cat.code.length >= 2 ? cat.code.substring(0, 2) : cat.code;
             final catAnswers =
                 cat.questions.map((q) => _answers[q.id]!).toList();
-            final deviations = catAnswers
-                .where((a) => a.compliance.needsAction)
-                .length;
+            final deviations =
+                catAnswers.where((a) => a.compliance.needsAction).length;
             final catItemsCount =
                 _itemRecords.where((r) => r.categoryId == cat.id).length;
 

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../data/area_hierarchy_data.dart';
 import '../models/audit_models.dart';
 
 class StorageService {
@@ -7,6 +8,7 @@ class StorageService {
   static const _keyTemplates = 'auditoria5s_templates_v1';
   static const _keyTasks = 'auditoria5s_tasks_v1';
   static const _keyReminders = 'auditoria5s_reminders_v1';
+  static const _keyCustomCategories = 'auditoria5s_custom_categories_v1';
   static const _keyAuditorName = 'auditoria5s_auditor_name';
   static const _keyApiKey = 'auditoria5s_ai_api_key';
   static const _keyApiProvider = 'auditoria5s_ai_provider';
@@ -75,6 +77,24 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
         _keyReminders, jsonEncode(reminders.map((e) => e.toJson()).toList()));
+  }
+
+  Future<List<OrgCategory>> loadCustomCategories() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyCustomCategories);
+    if (raw == null) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => OrgCategory.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> saveCustomCategories(List<OrgCategory> categories) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _keyCustomCategories,
+      jsonEncode(categories.map((e) => e.toJson()).toList()),
+    );
   }
 
   Future<Map<String, String>> loadSettings() async {

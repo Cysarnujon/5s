@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'data/area_hierarchy_data.dart';
 import 'models/audit_models.dart';
+import 'screens/area_selection_screen.dart';
 import 'screens/audit_screens.dart';
 import 'screens/extra_screens.dart';
 import 'screens/item_action_screens.dart';
@@ -54,6 +56,7 @@ class _MainShellState extends State<MainShell> {
   List<AuditTemplate> _templates = defaultTemplates();
   List<ActionTask> _tasks = [];
   List<AuditReminder> _reminders = [];
+  List<OrgCategory> _customCategories = [];
   String _auditorName = 'Auditor 5S';
   String _apiKey = '';
   String _apiProvider = 'openai';
@@ -70,6 +73,7 @@ class _MainShellState extends State<MainShell> {
     final templates = await _storage.loadTemplates();
     final tasks = await _storage.loadTasks();
     final reminders = await _storage.loadReminders();
+    final customCats = await _storage.loadCustomCategories();
     final settings = await _storage.loadSettings();
 
     if (!mounted) return;
@@ -78,6 +82,7 @@ class _MainShellState extends State<MainShell> {
       _templates = templates;
       _tasks = tasks;
       _reminders = reminders;
+      _customCategories = customCats;
       _auditorName = settings['auditorName'] ?? 'Auditor 5S';
       _apiKey = settings['apiKey'] ?? '';
       _apiProvider = settings['apiProvider'] ?? 'openai';
@@ -86,18 +91,51 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _startNewAudit(AuditMode mode) async {
-    final matching = _templates.where((t) => t.mode == mode).toList();
+    // 1. Abre primeiro a tela hierárquica de Categorias -> Áreas -> Ambientes -> Local
+    final selection = await Navigator.push<AreaSelectionResult>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AreaSelectionScreen(
+          initialMode: mode,
+          customCategories: _customCategories,
+          defaultResponsible: _auditorName,
+          onSaveCustomCategories: (updated) async {
+            await _storage.saveCustomCategories(updated);
+            if (mounted) {
+              setState(() => _customCategories = updated);
+            }
+          },
+        ),
+      ),
+    );
+
+    if (selection == null || !mounted) return;
+
+    final effectiveMode = selection.categoryId == 'pessoal'
+        ? AuditMode.pessoal
+        : (selection.categoryId == 'profissional'
+            ? AuditMode.profissional
+            : mode);
+
+    final matching = _templates
+        .where((t) => t.mode == effectiveMode && t.framework == '5S')
+        .toList();
     final selectedTemplate =
         matching.isNotEmpty ? matching.first : _templates.first;
 
+    // 2. Abre a Nova Auditoria já preenchida com o ambiente e responsável escolhidos
     final result = await Navigator.push<AuditRecord>(
       context,
       MaterialPageRoute(
         builder: (_) => NewAuditScreen(
-          initialMode: mode,
+          initialMode: effectiveMode,
           templates: _templates,
           initialTemplate: selectedTemplate,
-          auditorName: _auditorName,
+          auditorName: selection.responsible.isNotEmpty
+              ? selection.responsible
+              : _auditorName,
+          initialArea: selection.formattedAreaTitle,
+          initialDescription: selection.description,
         ),
       ),
     );

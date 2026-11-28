@@ -4,6 +4,210 @@ import '../data/sense_action_library.dart';
 import '../models/audit_models.dart';
 import '../widgets/five_s_widgets.dart';
 
+class ExpandableActionBar extends StatefulWidget {
+  final String title;
+  final List<String> options;
+  final List<String> highlightedOptions;
+  final Set<String> selectedOptions;
+  final bool customSelected;
+  final String customText;
+  final Color accentColor;
+  final void Function(Set<String> selected, bool customSelected, String customText)
+      onChanged;
+
+  const ExpandableActionBar({
+    super.key,
+    required this.title,
+    required this.options,
+    this.highlightedOptions = const [],
+    required this.selectedOptions,
+    this.customSelected = false,
+    this.customText = '',
+    required this.accentColor,
+    required this.onChanged,
+  });
+
+  @override
+  State<ExpandableActionBar> createState() => _ExpandableActionBarState();
+}
+
+class _ExpandableActionBarState extends State<ExpandableActionBar> {
+  bool _expanded = false;
+  late TextEditingController _customCtrl;
+  final _scrollCtrl = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _customCtrl = TextEditingController(text: widget.customText);
+  }
+
+  @override
+  void dispose() {
+    _customCtrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalSelected =
+        widget.selectedOptions.length + (widget.customSelected ? 1 : 0);
+    final summaryText = totalSelected == 0
+        ? 'Toque para abrir a lista e rolar as opções...'
+        : [
+            ...widget.selectedOptions,
+            if (widget.customSelected && _customCtrl.text.trim().isNotEmpty)
+              _customCtrl.text.trim(),
+          ].join(', ');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: () => setState(() => _expanded = !_expanded),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _expanded ? widget.accentColor : AppColors.border,
+                width: _expanded ? 1.5 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.playlist_add_check,
+                    color: widget.accentColor, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        totalSelected == 0
+                            ? widget.title
+                            : '${widget.title} ($totalSelected)',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        summaryText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: totalSelected == 0
+                              ? AppColors.textMuted
+                              : AppColors.green,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  _expanded
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  color: Colors.white,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_expanded) ...[
+          const SizedBox(height: 6),
+          Container(
+            height: 230,
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: widget.accentColor.withValues(alpha: 0.6)),
+            ),
+            child: Scrollbar(
+              controller: _scrollCtrl,
+              thumbVisibility: true,
+              child: ListView(
+                controller: _scrollCtrl,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                children: [
+                  ...widget.options.map((opt) {
+                    final checked = widget.selectedOptions.contains(opt);
+                    final isHighlighted =
+                        widget.highlightedOptions.contains(opt);
+                    return CheckboxListTile(
+                      dense: true,
+                      value: checked,
+                      activeColor: widget.accentColor,
+                      title: Text(
+                        isHighlighted ? '★ $opt' : opt,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isHighlighted
+                              ? AppColors.yellow
+                              : Colors.white,
+                          fontWeight: isHighlighted
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+                      onChanged: (val) {
+                        final next = Set<String>.from(widget.selectedOptions);
+                        if (val ?? false) {
+                          next.add(opt);
+                        } else {
+                          next.remove(opt);
+                        }
+                        widget.onChanged(
+                            next, widget.customSelected, _customCtrl.text);
+                      },
+                    );
+                  }),
+                  CheckboxListTile(
+                    dense: true,
+                    value: widget.customSelected,
+                    activeColor: AppColors.purple,
+                    title: const Text(
+                      'Outra ação (personalizada)',
+                      style: TextStyle(
+                          fontSize: 13,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600),
+                    ),
+                    onChanged: (val) {
+                      widget.onChanged(widget.selectedOptions, val ?? false,
+                          _customCtrl.text);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (widget.customSelected) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _customCtrl,
+              onChanged: (txt) => widget.onChanged(
+                  widget.selectedOptions, widget.customSelected, txt),
+              decoration: InputDecoration(
+                labelText: 'Digite sua ação personalizada',
+                filled: true,
+                fillColor: AppColors.card,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+}
+
 class SenseItemRegisterScreen extends StatefulWidget {
   final CategoryCriteria category;
   final SenseItemRecord? initialRecord;
@@ -23,14 +227,15 @@ class SenseItemRegisterScreen extends StatefulWidget {
 
 class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
   late TextEditingController _itemCtrl;
-  late TextEditingController _customActionCtrl;
   late TextEditingController _obsCtrl;
   late TextEditingController _decisionCtrl;
   late TextEditingController _executionCtrl;
   late TextEditingController _verificationCtrl;
+  late Map<String, TextEditingController> _extraCtrls;
 
   late Set<String> _selectedOptions;
-  bool _showCustomInput = false;
+  bool _customSelected = false;
+  String _customText = '';
   late DateTime _deadline;
   late SmartRecognition _recognition;
 
@@ -42,15 +247,21 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
         init?.itemIdentified ?? widget.prefillSituation ?? '';
 
     _itemCtrl = TextEditingController(text: initialText);
-    _customActionCtrl = TextEditingController(text: init?.customAction ?? '');
     _obsCtrl = TextEditingController(text: init?.observation ?? '');
     _decisionCtrl = TextEditingController(text: init?.decision ?? '');
     _executionCtrl = TextEditingController(text: init?.execution ?? '');
     _verificationCtrl =
         TextEditingController(text: init?.verification ?? '');
 
+    _extraCtrls = {};
+    for (final label in SenseActionLibrary.extraFieldLabels(widget.category.id)) {
+      _extraCtrls[label] =
+          TextEditingController(text: init?.extraFields[label] ?? '');
+    }
+
     _selectedOptions = Set<String>.from(init?.selectedActions ?? []);
-    _showCustomInput = (init?.customAction ?? '').isNotEmpty;
+    _customText = init?.customAction ?? '';
+    _customSelected = _customText.isNotEmpty;
     _deadline = init?.deadlineDate ??
         DateTime.now().add(const Duration(days: 5));
 
@@ -63,11 +274,13 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
   @override
   void dispose() {
     _itemCtrl.dispose();
-    _customActionCtrl.dispose();
     _obsCtrl.dispose();
     _decisionCtrl.dispose();
     _executionCtrl.dispose();
     _verificationCtrl.dispose();
+    for (final c in _extraCtrls.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -93,14 +306,22 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
   }
 
   SenseItemRecord _buildRecord() {
+    final extras = <String, String>{};
+    for (final entry in _extraCtrls.entries) {
+      if (entry.value.text.trim().isNotEmpty) {
+        extras[entry.key] = entry.value.text.trim();
+      }
+    }
+
     return SenseItemRecord(
       id: widget.initialRecord?.id ??
           DateTime.now().millisecondsSinceEpoch.toString(),
       categoryId: widget.category.id,
       senseName: '${widget.category.code} – ${widget.category.name}',
       itemIdentified: _itemCtrl.text.trim(),
+      extraFields: extras,
       selectedActions: _selectedOptions.toList(),
-      customAction: _showCustomInput ? _customActionCtrl.text.trim() : '',
+      customAction: _customSelected ? _customText.trim() : '',
       observation: _obsCtrl.text.trim(),
       smartTip: _recognition.smartTip,
       decision: _decisionCtrl.text.trim().isEmpty
@@ -121,12 +342,13 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
   Future<void> _copySummary() async {
     if (_itemCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Digite o que você identificou primeiro.')),
+        const SnackBar(
+            content: Text('Digite o item ou situação primeiro.')),
       );
       return;
     }
-    final summary = _buildRecord().toReadableSummary();
-    await Clipboard.setData(ClipboardData(text: summary));
+    await Clipboard.setData(
+        ClipboardData(text: _buildRecord().toReadableSummary()));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -148,50 +370,13 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
     }
   }
 
-  List<String> _examplesForSense() {
-    switch (widget.category.id) {
-      case 'seiri':
-        return [
-          'Camisas que não uso mais',
-          'Sapatos velhos',
-          'Papéis acumulados',
-          'Eletrônicos antigos',
-        ];
-      case 'seiton':
-        return [
-          'Camisas misturadas',
-          'Ferramentas misturadas',
-          'Documentos espalhados',
-        ];
-      case 'seiso':
-        return [
-          'Camisas com manchas e cheiro',
-          'Mesa suja',
-          'Computador empoeirado',
-        ];
-      case 'seiketsu':
-        return [
-          'Cada pessoa guarda diferente',
-          'Materiais sem identificação',
-          'Documentos com nomes diferentes',
-        ];
-      default:
-        return [
-          'Roupas voltam a espalhar',
-          'Pessoas não guardam objetos',
-          'Tarefas ficam atrasadas',
-        ];
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final options = SenseActionLibrary.optionsFor(widget.category.id);
+    final itemLabel = SenseActionLibrary.itemFieldLabel(widget.category.id);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Novo Registro de Auditoria'),
-      ),
+      appBar: AppBar(title: const Text('Registro do Senso')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -202,33 +387,28 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: widget.category.color),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.category, color: widget.category.color),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    SenseActionLibrary.senseTitle(widget.category.id),
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
+                Text(
+                  SenseActionLibrary.senseTitle(widget.category.id),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  SenseActionLibrary.senseObjective(widget.category.id),
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 16),
-          const Text(
-            'O QUE VOCÊ IDENTIFICOU?',
-            style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textMuted),
-          ),
-          const SizedBox(height: 6),
           TextField(
             controller: _itemCtrl,
             onChanged: _onSituationChanged,
             decoration: InputDecoration(
+              labelText: itemLabel,
               hintText: 'Ex.: Camisas que não uso mais',
               filled: true,
               fillColor: AppColors.card,
@@ -237,23 +417,24 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: _examplesForSense()
-                .map(
-                  (ex) => ActionChip(
-                    label: Text(ex, style: const TextStyle(fontSize: 11)),
-                    onPressed: () {
-                      _itemCtrl.text = ex;
-                      _onSituationChanged(ex);
-                    },
+          const SizedBox(height: 10),
+          ..._extraCtrls.entries.map(
+            (e) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: TextField(
+                controller: e.value,
+                decoration: InputDecoration(
+                  labelText: e.key,
+                  filled: true,
+                  fillColor: AppColors.card,
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                )
-                .toList(),
+                ),
+              ),
+            ),
           ),
-          const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -278,10 +459,8 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
                             fontSize: 13),
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        _recognition.smartTip,
-                        style: const TextStyle(fontSize: 13),
-                      ),
+                      Text(_recognition.smartTip,
+                          style: const TextStyle(fontSize: 13)),
                     ],
                   ),
                 ),
@@ -296,70 +475,29 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
                 fontWeight: FontWeight.bold,
                 color: AppColors.textMuted),
           ),
-          const SizedBox(height: 2),
-          const Text(
-            'Você pode selecionar várias opções (★ = recomendadas para este caso).',
-            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+          const SizedBox(height: 6),
+          ExpandableActionBar(
+            title: 'Selecionar ação(ões)',
+            options: options,
+            highlightedOptions: _recognition.highlightedOptions,
+            selectedOptions: _selectedOptions,
+            customSelected: _customSelected,
+            customText: _customText,
+            accentColor: widget.category.color,
+            onChanged: (sel, custSel, custTxt) {
+              setState(() {
+                _selectedOptions = sel;
+                _customSelected = custSel;
+                _customText = custTxt;
+              });
+            },
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              ...options.map((opt) {
-                final isSelected = _selectedOptions.contains(opt);
-                final isHighlighted =
-                    _recognition.highlightedOptions.contains(opt);
-                return FilterChip(
-                  label: Text(isHighlighted ? '★ $opt' : opt),
-                  selected: isSelected,
-                  selectedColor: widget.category.color.withValues(alpha: 0.45),
-                  checkmarkColor: Colors.white,
-                  side: BorderSide(
-                    color: isHighlighted
-                        ? AppColors.yellow
-                        : AppColors.border,
-                  ),
-                  onSelected: (val) {
-                    setState(() {
-                      if (val) {
-                        _selectedOptions.add(opt);
-                      } else {
-                        _selectedOptions.remove(opt);
-                      }
-                    });
-                  },
-                );
-              }),
-              FilterChip(
-                label: const Text('+ Outra opção personalizada'),
-                selected: _showCustomInput,
-                selectedColor: AppColors.purple.withValues(alpha: 0.45),
-                onSelected: (val) => setState(() => _showCustomInput = val),
-              ),
-            ],
-          ),
-          if (_showCustomInput) ...[
-            const SizedBox(height: 10),
-            TextField(
-              controller: _customActionCtrl,
-              decoration: InputDecoration(
-                labelText: 'Digite sua opção personalizada',
-                filled: true,
-                fillColor: AppColors.card,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ],
           const SizedBox(height: 14),
           TextField(
             controller: _obsCtrl,
             maxLines: 2,
             decoration: InputDecoration(
-              labelText: 'OBSERVAÇÃO',
-              hintText: 'Ex.: Separar camisas em bom estado para doação...',
+              labelText: 'OBSERVAÇÕES',
               filled: true,
               fillColor: AppColors.card,
               border: OutlineInputBorder(
@@ -367,13 +505,13 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: _copySummary,
             icon: const Icon(Icons.copy),
             label: const Text('Copiar registro e ações'),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -405,7 +543,6 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
                   controller: _decisionCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Decisão (O que fazer)',
-                    hintText: 'Ex.: Doar as camisas em bom estado',
                     isDense: true,
                   ),
                 ),
@@ -414,7 +551,6 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
                   controller: _executionCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Execução (Como fazer)',
-                    hintText: 'Ex.: Separar, lavar, dobrar e entregar',
                     isDense: true,
                   ),
                 ),
@@ -435,7 +571,6 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
                   controller: _verificationCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Verificação (Acompanhar resultado)',
-                    hintText: 'Ex.: Confirmar se as camisas foram doadas',
                     isDense: true,
                   ),
                 ),
@@ -453,8 +588,8 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
             onPressed: () {
               if (_itemCtrl.text.trim().isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Descreva o que você identificou antes de salvar.'),
+                  SnackBar(
+                    content: Text('Preencha o campo "$itemLabel" antes de salvar.'),
                   ),
                 );
                 return;

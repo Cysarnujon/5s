@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../data/area_hierarchy_data.dart';
@@ -28,6 +27,7 @@ class _AreaSelectionScreenState extends State<AreaSelectionScreen> {
   final _picker = ImagePicker();
   late List<OrgCategory> _customCategories;
   late String _selectedCategoryId;
+  final Set<String> _expandedAreaIds = {};
   String _searchQuery = '';
 
   @override
@@ -63,175 +63,26 @@ class _AreaSelectionScreenState extends State<AreaSelectionScreen> {
         orElse: () => _allCategories.first,
       );
 
-  Future<void> _confirmEnvironment(
+  void _openFiveSDirectly(
     OrgCategory category,
     AreaGroup area,
     String environment,
-  ) async {
-    final localCtrl =
-        TextEditingController(text: category.defaultLocal ?? '');
-    final descCtrl =
-        TextEditingController(text: category.description ?? '');
-    final respCtrl = TextEditingController(
-      text: (category.defaultResponsible?.isNotEmpty ?? false)
-          ? category.defaultResponsible!
-          : widget.defaultResponsible,
-    );
-    String? photoPath = category.beforePhotoPath;
-
-    final result = await showModalBottomSheet<AreaSelectionResult>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              18,
-              18,
-              18,
-              MediaQuery.of(ctx).viewInsets.bottom + 18,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${category.name} › ${area.name}',
-                    style: TextStyle(
-                      color: category.color,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    environment,
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: localCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Local específico (opcional)',
-                      hintText:
-                          'Ex.: Guarda-roupa (Camisas, calças, calçados...)',
-                      filled: true,
-                      fillColor: AppColors.card,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: descCtrl,
-                    maxLines: 2,
-                    decoration: InputDecoration(
-                      labelText: 'Descrição (opcional)',
-                      filled: true,
-                      fillColor: AppColors.card,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: respCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Responsável pela auditoria',
-                      filled: true,
-                      fillColor: AppColors.card,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final img = await _picker.pickImage(
-                              source: ImageSource.camera, imageQuality: 70);
-                          if (img != null) {
-                            setSheet(() => photoPath = img.path);
-                          }
-                        },
-                        icon: const Icon(Icons.camera_alt, size: 18),
-                        label: Text(photoPath == null
-                            ? 'Foto inicial (Antes)'
-                            : 'Foto Antes ✓'),
-                      ),
-                    ],
-                  ),
-                  if (photoPath != null && File(photoPath!).existsSync())
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.file(
-                          File(photoPath!),
-                          height: 90,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.green,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      onPressed: () {
-                        Navigator.pop(
-                          ctx,
-                          AreaSelectionResult(
-                            categoryId: category.id,
-                            categoryName: category.name,
-                            areaName: area.name,
-                            environmentName: environment,
-                            specificLocal: localCtrl.text.trim(),
-                            responsible: respCtrl.text.trim().isEmpty
-                                ? widget.defaultResponsible
-                                : respCtrl.text.trim(),
-                            description: descCtrl.text.trim(),
-                            beforePhotoPath: photoPath,
-                          ),
-                        );
-                      },
-                      icon:
-                          const Icon(Icons.arrow_forward, color: Colors.white),
-                      label: const Text(
-                        'Aplicar os 5 Sensos neste local',
-                        style: TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+  ) {
+    Navigator.pop(
+      context,
+      AreaSelectionResult(
+        categoryId: category.id,
+        categoryName: category.name,
+        areaName: area.name,
+        environmentName: environment,
+        specificLocal: category.defaultLocal ?? '',
+        responsible: (category.defaultResponsible?.isNotEmpty ?? false)
+            ? category.defaultResponsible!
+            : widget.defaultResponsible,
+        description: category.description ?? '',
+        beforePhotoPath: category.beforePhotoPath,
       ),
     );
-
-    if (result != null && mounted) {
-      Navigator.pop(context, result);
-    }
   }
 
   Future<void> _openCreateCustomCategory() async {
@@ -492,7 +343,9 @@ class _AreaSelectionScreenState extends State<AreaSelectionScreen> {
           ),
           const Divider(height: 10),
           Expanded(
-            child: q.isNotEmpty ? _buildSearchResults(q) : _buildCategoryAreas(current),
+            child: q.isNotEmpty
+                ? _buildSearchResults(q)
+                : _buildCategoryAreas(current),
           ),
         ],
       ),
@@ -505,6 +358,8 @@ class _AreaSelectionScreenState extends State<AreaSelectionScreen> {
       itemCount: category.areas.length,
       itemBuilder: (_, idx) {
         final area = category.areas[idx];
+        final isExpanded = _expandedAreaIds.contains(area.id);
+
         return Container(
           margin: const EdgeInsets.only(bottom: 10),
           decoration: BoxDecoration(
@@ -512,39 +367,98 @@ class _AreaSelectionScreenState extends State<AreaSelectionScreen> {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: AppColors.border),
           ),
-          child: ExpansionTile(
-            initiallyExpanded: idx == 0,
-            leading: CircleAvatar(
-              radius: 16,
-              backgroundColor: category.color.withValues(alpha: 0.2),
-              child: Icon(category.icon, size: 18, color: category.color),
-            ),
-            title: Text(
-              area.name,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-            ),
-            subtitle: Text(
-              '${area.environments.length} opções disponíveis',
-              style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-            ),
+          child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: area.environments.map((env) {
-                    return ActionChip(
-                      backgroundColor: AppColors.surface,
-                      side: BorderSide(
-                          color: category.color.withValues(alpha: 0.5)),
-                      label: Text(env, style: const TextStyle(fontSize: 12)),
-                      onPressed: () =>
-                          _confirmEnvironment(category, area, env),
-                    );
-                  }).toList(),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(14),
+                        bottomLeft: Radius.circular(14),
+                      ),
+                      onTap: () =>
+                          _openFiveSDirectly(category, area, area.name),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 17,
+                              backgroundColor:
+                                  category.color.withValues(alpha: 0.2),
+                              child: Icon(category.icon,
+                                  size: 18, color: category.color),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    area.name,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${area.environments.length} opções • Toque para abrir 5S',
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.textMuted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    padding: const EdgeInsets.all(14),
+                    onPressed: () {
+                      setState(() {
+                        if (isExpanded) {
+                          _expandedAreaIds.remove(area.id);
+                        } else {
+                          _expandedAreaIds.add(area.id);
+                        }
+                      });
+                    },
+                    icon: Icon(
+                      isExpanded
+                          ? Icons.keyboard_arrow_up
+                          : Icons.keyboard_arrow_down,
+                      color: Colors.white,
+                    ),
+                    tooltip: isExpanded ? 'Recolher' : 'Expandir opções',
+                  ),
+                ],
               ),
+              if (isExpanded)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: area.environments.map((env) {
+                        return ActionChip(
+                          backgroundColor: AppColors.surface,
+                          side: BorderSide(
+                              color: category.color.withValues(alpha: 0.5)),
+                          label:
+                              Text(env, style: const TextStyle(fontSize: 12)),
+                          onPressed: () =>
+                              _openFiveSDirectly(category, area, env),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
             ],
           ),
         );
@@ -569,7 +483,7 @@ class _AreaSelectionScreenState extends State<AreaSelectionScreen> {
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text('${cat.name} › ${area.name}'),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _confirmEnvironment(cat, area, env),
+                  onTap: () => _openFiveSDirectly(cat, area, env),
                 ),
               ),
             );

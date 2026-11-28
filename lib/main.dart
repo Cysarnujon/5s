@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'models/audit_models.dart';
 import 'screens/audit_screens.dart';
 import 'screens/extra_screens.dart';
+import 'screens/item_action_screens.dart';
 import 'services/ai_analysis_service.dart';
 import 'services/export_service.dart';
 import 'services/storage_service.dart';
@@ -154,6 +155,22 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
+  Future<void> _addSingleItemAction(SenseItemRecord item) async {
+    final task = ActionTask(
+      id: 'quick_${item.id}',
+      auditId: 'quick',
+      area: 'Ação Rápida 5S',
+      title:
+          '[${item.senseName}] ${item.itemIdentified}: ${item.decision} (${item.execution})',
+      priority: 'Alta',
+      responsible: _auditorName,
+      dueDate: item.deadlineDate,
+    );
+    final updated = [task, ..._tasks];
+    await _storage.saveTasks(updated);
+    if (mounted) setState(() => _tasks = updated);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -211,7 +228,25 @@ class _MainShellState extends State<MainShell> {
             style: TextStyle(color: AppColors.textMuted, fontSize: 14),
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.card,
+            foregroundColor: AppColors.yellow,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: AppColors.yellow),
+            ),
+          ),
+          onPressed: _openWhatCanIDo,
+          icon: const Icon(Icons.lightbulb),
+          label: const Text(
+            'O que posso fazer? (Ajuda Inteligente)',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+        const SizedBox(height: 20),
         const Text(
           'Escolha o modo de uso:',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
@@ -545,6 +580,11 @@ class _MainShellState extends State<MainShell> {
         ),
         const SizedBox(height: 14),
         _menuTile(
+          icon: Icons.lightbulb,
+          title: 'O que posso fazer? (IA)',
+          onTap: _openWhatCanIDo,
+        ),
+        _menuTile(
           icon: Icons.checklist_rtl,
           title: 'Planos de Ação (${_tasks.length})',
           onTap: _openActionPlans,
@@ -570,6 +610,17 @@ class _MainShellState extends State<MainShell> {
           onTap: _openSettings,
         ),
       ],
+    );
+  }
+
+  void _openWhatCanIDo() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => WhatCanIDoScreen(
+          onCreateAction: _addSingleItemAction,
+        ),
+      ),
     );
   }
 

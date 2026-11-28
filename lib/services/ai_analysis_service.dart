@@ -28,19 +28,24 @@ class AiAnalysisService {
     final lowest = catStats.first;
     final secondLowest = catStats.length > 1 ? catStats[1] : catStats.first;
 
-    // 1. Problemas REALMENTE registrados nos dados (perguntas + itens registrados)
+    // 1. Problemas REALMENTE registrados nos dados (ignorando Não Aplicável)
     final recordedProblems = <String>[];
     for (final ans in audit.answers) {
-      if (ans.hasRecordedProblem ||
-          ans.score <= 2 ||
-          ans.observation.trim().isNotEmpty) {
-        if (ans.score <= 3 || ans.hasRecordedProblem) {
-          final obs = ans.observation.trim().isNotEmpty
-              ? ' — Obs: "${ans.observation.trim()}"'
-              : '';
-          recordedProblems.add(
-              'Nota ${ans.score}/5 em "${ans.questionText}"$obs');
-        }
+      if (!ans.compliance.isApplicable) continue;
+      if (ans.compliance.needsAction ||
+          ans.hasRecordedProblem ||
+          ans.problemDescription.trim().isNotEmpty) {
+        final prob = ans.problemDescription.trim().isNotEmpty
+            ? ' | Problema: "${ans.problemDescription.trim()}"'
+            : '';
+        final act = ans.chosenAction.trim().isNotEmpty
+            ? ' | Ação: ${ans.chosenAction.trim()}'
+            : '';
+        final obs = ans.observation.trim().isNotEmpty
+            ? ' | Obs: "${ans.observation.trim()}"'
+            : '';
+        recordedProblems.add(
+            '[${ans.compliance.label}] "${ans.questionText}"$prob$act$obs');
       }
     }
 
@@ -59,7 +64,7 @@ class AiAnalysisService {
 
     // 2. Pontos fortes reais (>= 85%)
     final strengths = <String>[
-      'Conformidade geral de ${audit.overallPercent.toStringAsFixed(0)}% (${audit.compliantCount} de ${audit.answers.length} itens conformes).',
+      'Conformidade geral de ${audit.overallPercent.toStringAsFixed(0)}% (${audit.compliantCount} de ${audit.totalApplicableCount} itens aplicáveis conformes).',
     ];
     for (final entry in catStats.where((e) => e.value >= 85)) {
       strengths.add(
@@ -76,7 +81,7 @@ class AiAnalysisService {
           possibleCauses.add(
               '[Hipótese - Utilização] Acúmulo de itens sem critério de descarte ou falta de revisão periódica.');
           recommendations.add(
-              'Aplicar triagem (cartão vermelho) para separar itens necessários de obsoletos.');
+              'Aplicar triagem para separar itens necessários de obsoletos (doar, vender, reciclar ou descartar).');
           break;
         case 'seiton':
           possibleCauses.add(
@@ -106,11 +111,10 @@ class AiAnalysisService {
           possibleCauses.add(
               '[Hipótese - ${entry.key.name}] Desvio nos critérios avaliados abaixo de 85%.');
           recommendations.add(
-              'Revisar os itens com menor pontuação em ${entry.key.name} e definir responsável.');
+              'Revisar os itens não conformes em ${entry.key.name} e definir responsável.');
       }
     }
 
-    // 4. Análise de padrões sobre todos os registros de itens
     if (audit.itemRecords.isNotEmpty) {
       final countBySense = <String, int>{};
       for (final r in audit.itemRecords) {
@@ -138,7 +142,7 @@ class AiAnalysisService {
 
     final diagnosis = lowest.value < 85
         ? 'O principal ponto de atenção identificado nos dados é ${lowest.key.name} (${lowest.key.code}), com ${lowest.value.toStringAsFixed(0)}% de conformidade, seguido por ${secondLowest.key.name} (${secondLowest.value.toStringAsFixed(0)}%).'
-        : 'A área "${audit.area}" atingiu ${audit.overallPercent.toStringAsFixed(0)}% de conformidade geral, com ${audit.itemRecords.length} registro(s) específico(s) mapeado(s).';
+        : 'A área "${audit.area}" atingiu ${audit.overallPercent.toStringAsFixed(0)}% de conformidade geral, sem desvios críticos registrados.';
 
     final priorityOrder = lowest.value < 85
         ? 'Corrigir primeiro ${lowest.key.name} (${lowest.key.code}) e em seguida revisar ${secondLowest.key.name}.'
@@ -177,10 +181,12 @@ class AiAnalysisService {
               })
           .toList(),
       'answers': audit.answers
+          .where((a) => a.compliance.isApplicable)
           .map((a) => {
                 'question': a.questionText,
-                'score': a.score,
-                'hasRecordedProblem': a.hasRecordedProblem,
+                'compliance': a.compliance.label,
+                'problemDescription': a.problemDescription,
+                'chosenAction': a.chosenAction,
                 'observation': a.observation,
               })
           .toList(),
@@ -197,8 +203,8 @@ class AiAnalysisService {
 
     const systemInstruction =
         'Você é um especialista em Auditoria 5S e Qualidade. '
-        'REGRA CRÍTICA: Separe estritamente "recordedProblems" (apenas problemas, itens e observações literalmente presentes no JSON) '
-        'de "possibleCauses" (hipóteses plausíveis que NÃO foram confirmadas nos dados). Analise padrões entre os itemRecords sem inventar fatos. '
+        'REGRA CRÍTICA: Separe estritamente "recordedProblems" (apenas problemas, desvios e itens literalmente presentes no JSON) '
+        'de "possibleCauses" (hipóteses plausíveis que NÃO foram confirmadas nos dados). Analise padrões entre os registros sem inventar fatos. '
         'Responda APENAS JSON válido com as chaves: '
         'diagnosis (string), recordedProblems (string[]), possibleCauses (string[]), '
         'strengths (string[]), recommendations (string[]), priorityOrder (string), nextAuditDays (int).';
@@ -268,12 +274,36 @@ class AiAnalysisService {
     final tasks = <ActionTask>[];
     final now = DateTime.now();
 
-    // 1. Ações específicas dos itens registrados (O que fazer -> Como -> Prazo)
+    // 1. Tarefas geradas automaticamente das perguntas Parcial / Não conforme
+    for (var i = 0; i < audit.answers.length; i++) {
+      final a = audit.answers[i];
+      if (!a.compliance.needsAction) continue;
+      final desc = a.chosenAction.trim().isNotEmpty
+          ? a.chosenAction.trim()
+          : (a.problemDescription.trim().isNotEmpty
+              ? 'Corrigir: ${a.problemDescription.trim()}'
+              : 'Corrigir item: ${a.questionText}');
+      tasks.add(
+        ActionTask(
+          id: '${audit.id}_q_$i',
+          auditId: audit.id,
+          area: audit.area,
+          title: '[${a.compliance.label}] $desc',
+          priority:
+              a.compliance == AnswerCompliance.naoConforme ? 'Alta' : 'Média',
+          responsible: a.responsible.trim().isNotEmpty
+              ? a.responsible.trim()
+              : audit.auditor,
+          dueDate: a.dueDate ?? now.add(const Duration(days: 5)),
+          status: a.actionStatus,
+        ),
+      );
+    }
+
+    // 2. Ações específicas dos registros por senso
     for (var i = 0; i < audit.itemRecords.length; i++) {
       final r = audit.itemRecords[i];
-      final detail = r.execution.isNotEmpty
-          ? ' (${r.execution})'
-          : '';
+      final detail = r.execution.isNotEmpty ? ' (${r.execution})' : '';
       tasks.add(
         ActionTask(
           id: '${audit.id}_item_$i',
@@ -287,25 +317,18 @@ class AiAnalysisService {
       );
     }
 
-    // 2. Recomendações gerais dos sensos
-    final catPercents = audit.categories
-        .map((c) => MapEntry(c, audit.categoryPercent(c.id)))
-        .toList()
-      ..sort((a, b) => a.value.compareTo(b.value));
-
+    // 3. Recomendações gerais da IA
     int idx = 0;
     for (final rec in analysis.recommendations) {
-      final isHigh = idx < 2 && catPercents.first.value < 85;
-      final days = idx == 0 ? 3 : (idx == 1 ? 5 : 7);
       tasks.add(
         ActionTask(
           id: '${audit.id}_t_$idx',
           auditId: audit.id,
           area: audit.area,
           title: rec,
-          priority: isHigh ? 'Alta' : 'Média',
+          priority: idx == 0 ? 'Alta' : 'Média',
           responsible: audit.auditor,
-          dueDate: now.add(Duration(days: days)),
+          dueDate: now.add(Duration(days: idx == 0 ? 3 : 7)),
         ),
       );
       idx++;

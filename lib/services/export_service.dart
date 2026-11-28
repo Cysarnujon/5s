@@ -9,7 +9,6 @@ import '../models/audit_models.dart';
 
 class ExportService {
   static String _latinSafe(String input) {
-    // Evita falha de glifo na fonte padrão Helvetica do PDF com emojis
     return input.replaceAll(RegExp(r'[^\x00-\xFF]'), '');
   }
 
@@ -36,8 +35,8 @@ class ExportService {
           ),
           pw.SizedBox(height: 8),
           pw.Text(_latinSafe('Área: ${audit.area}')),
-          pw.Text(
-              _latinSafe('Modo: ${audit.mode.label} | Auditor: ${audit.auditor}')),
+          pw.Text(_latinSafe(
+              'Modo: ${audit.mode.label} | Auditor: ${audit.auditor}')),
           pw.Text(
             _latinSafe(
               'Conformidade Geral: ${audit.overallPercent.toStringAsFixed(0)}% (${audit.statusLabel})',
@@ -61,30 +60,60 @@ class ExportService {
           ),
           pw.SizedBox(height: 14),
           pw.Text(
-            'Itens Avaliados',
+            'Perguntas Avaliadas',
             style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
           ),
           pw.SizedBox(height: 6),
           pw.TableHelper.fromTextArray(
-            headers: ['Pergunta', 'Nota', 'Observação'],
+            headers: ['Pergunta', 'Resposta', 'Problema / Ação'],
             data: audit.answers
-                .map((a) => [
-                      _latinSafe(a.questionText),
-                      '${a.score}/5',
-                      _latinSafe(a.observation.isEmpty ? '-' : a.observation),
-                    ])
+                .map((a) {
+                  final details = [
+                    if (a.problemDescription.isNotEmpty)
+                      'Prob: ${a.problemDescription}',
+                    if (a.chosenAction.isNotEmpty) 'Ação: ${a.chosenAction}',
+                    if (a.observation.isNotEmpty) 'Obs: ${a.observation}',
+                  ].join(' | ');
+                  return [
+                    _latinSafe(a.questionText),
+                    _latinSafe(a.compliance.label),
+                    _latinSafe(details.isEmpty ? '-' : details),
+                  ];
+                })
                 .toList(),
           ),
+          if (audit.itemRecords.isNotEmpty) ...[
+            pw.SizedBox(height: 14),
+            pw.Text(
+              'Registros e Ações por Senso',
+              style:
+                  pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 6),
+            pw.TableHelper.fromTextArray(
+              headers: ['Senso', 'Identificação', 'Decisão / Prazo'],
+              data: audit.itemRecords
+                  .map((r) => [
+                        _latinSafe(r.senseName),
+                        _latinSafe(r.itemIdentified),
+                        _latinSafe(
+                            '${r.decision} (${formatDateBr(r.deadlineDate)})'),
+                      ])
+                  .toList(),
+            ),
+          ],
           if (audit.analysis != null) ...[
             pw.SizedBox(height: 14),
             pw.Text(
               'Análise Inteligente',
-              style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+              style:
+                  pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
             ),
             pw.SizedBox(height: 4),
             pw.Text(_latinSafe(audit.analysis!.diagnosis)),
             pw.SizedBox(height: 6),
-            pw.Text(_latinSafe('Prioridade: ${audit.analysis!.priorityOrder}')),
+            pw.Text(
+                _latinSafe('Prioridade: ${audit.analysis!.priorityOrder}')),
           ],
         ],
       ),
@@ -108,12 +137,24 @@ class ExportService {
     sb.writeln(
         '${audit.area};${audit.mode.label};${formatDateBr(audit.createdAt)};${audit.auditor};${audit.overallPercent.toStringAsFixed(0)}%');
     sb.writeln('');
-    sb.writeln('Critério;Pergunta;Nota (0-5);Problema Registrado;Observação');
+    sb.writeln('Critério;Pergunta;Resposta;Problema;Ação Escolhida;Observação');
     for (final a in audit.answers) {
       final cat = audit.categories.firstWhere((c) => c.id == a.categoryId);
+      final prob =
+          a.problemDescription.replaceAll(';', ',').replaceAll('\n', ' ');
+      final act = a.chosenAction.replaceAll(';', ',').replaceAll('\n', ' ');
       final obs = a.observation.replaceAll(';', ',').replaceAll('\n', ' ');
       sb.writeln(
-          '${cat.code} - ${cat.name};${a.questionText};${a.score};${a.hasRecordedProblem ? "Sim" : "Não"};$obs');
+          '${cat.code} - ${cat.name};${a.questionText};${a.compliance.label};$prob;$act;$obs');
+    }
+
+    if (audit.itemRecords.isNotEmpty) {
+      sb.writeln('');
+      sb.writeln('Senso;Item Identificado;Ações Escolhidas;Decisão;Execução;Prazo');
+      for (final r in audit.itemRecords) {
+        sb.writeln(
+            '${r.senseName};${r.itemIdentified};${r.allChosenActions.join(", ")};${r.decision};${r.execution};${formatDateBr(r.deadlineDate)}');
+      }
     }
 
     final dir = await getTemporaryDirectory();

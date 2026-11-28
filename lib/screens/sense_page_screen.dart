@@ -1,9 +1,11 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../data/area_hierarchy_data.dart';
 import '../data/sense_action_library.dart';
 import '../models/audit_models.dart';
 import '../widgets/five_s_widgets.dart';
+import 'area_selection_screen.dart';
 import 'item_action_screens.dart';
 
 class SensePageResult {
@@ -11,18 +13,23 @@ class SensePageResult {
   final List<QuestionTopic> senseTopics;
   final List<SenseItemRecord> items;
   final List<String> consumedInboxIds;
+  final String? updatedAreaLabel;
 
   const SensePageResult({
     required this.answers,
     required this.senseTopics,
     required this.items,
     this.consumedInboxIds = const [],
+    this.updatedAreaLabel,
   });
 }
 
 class SensePageScreen extends StatefulWidget {
   final CategoryCriteria category;
   final String areaLabel;
+  final AuditMode auditMode;
+  final List<OrgCategory> customCategories;
+  final Future<void> Function(List<OrgCategory>)? onSaveCustomCategories;
   final Map<String, QuestionScore> initialAnswers;
   final List<QuestionTopic> initialSenseTopics;
   final List<SenseItemRecord> initialItems;
@@ -34,6 +41,9 @@ class SensePageScreen extends StatefulWidget {
     super.key,
     required this.category,
     this.areaLabel = '',
+    this.auditMode = AuditMode.pessoal,
+    this.customCategories = const [],
+    this.onSaveCustomCategories,
     required this.initialAnswers,
     this.initialSenseTopics = const [],
     required this.initialItems,
@@ -50,6 +60,8 @@ class _SensePageScreenState extends State<SensePageScreen> {
   late Map<String, QuestionScore> _answers;
   late List<QuestionTopic> _senseTopics;
   late List<SenseItemRecord> _items;
+  late List<OrgCategory> _customCategories;
+  late String _currentAreaLabel;
   final List<String> _consumedInboxIds = [];
   final _topicCtrl = TextEditingController();
 
@@ -59,12 +71,38 @@ class _SensePageScreenState extends State<SensePageScreen> {
     _answers = Map<String, QuestionScore>.from(widget.initialAnswers);
     _senseTopics = List<QuestionTopic>.from(widget.initialSenseTopics);
     _items = List<SenseItemRecord>.from(widget.initialItems);
+    _customCategories = List<OrgCategory>.from(widget.customCategories);
+    _currentAreaLabel = widget.areaLabel;
   }
 
   @override
   void dispose() {
     _topicCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _changeArea() async {
+    final selection = await Navigator.push<AreaSelectionResult>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AreaSelectionScreen(
+          initialMode: widget.auditMode,
+          customCategories: _customCategories,
+          defaultResponsible: widget.defaultResponsible,
+          onSaveCustomCategories: (updated) async {
+            if (widget.onSaveCustomCategories != null) {
+              await widget.onSaveCustomCategories!(updated);
+            }
+            if (mounted) {
+              setState(() => _customCategories = updated);
+            }
+          },
+        ),
+      ),
+    );
+    if (selection != null && mounted) {
+      setState(() => _currentAreaLabel = selection.formattedAreaTitle);
+    }
   }
 
   void _addSenseTopic() {
@@ -194,6 +232,7 @@ class _SensePageScreenState extends State<SensePageScreen> {
         senseTopics: _senseTopics,
         items: _items,
         consumedInboxIds: _consumedInboxIds,
+        updatedAreaLabel: _currentAreaLabel,
       ),
     );
   }
@@ -211,8 +250,24 @@ class _SensePageScreenState extends State<SensePageScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(widget.category.name),
+          actions: [
+            TextButton.icon(
+              onPressed: _changeArea,
+              icon: const Icon(Icons.swap_horiz,
+                  size: 18, color: AppColors.blue),
+              label: const Text(
+                'Trocar',
+                style: TextStyle(
+                    color: AppColors.blue, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
           bottom: TabBar(
             indicatorColor: widget.category.color,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+            labelStyle:
+                const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+            unselectedLabelStyle: const TextStyle(fontSize: 13),
             tabs: [
               Tab(text: 'Tópicos ($totalTopics)'),
               Tab(text: 'Perguntas (${widget.category.questions.length})'),
@@ -229,25 +284,28 @@ class _SensePageScreenState extends State<SensePageScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (widget.areaLabel.isNotEmpty) ...[
-                    Row(
-                      children: [
-                        Icon(Icons.place,
-                            size: 14, color: widget.category.color),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            widget.areaLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: widget.category.color,
+                  if (_currentAreaLabel.isNotEmpty) ...[
+                    InkWell(
+                      onTap: _changeArea,
+                      child: Row(
+                        children: [
+                          Icon(Icons.place,
+                              size: 14, color: widget.category.color),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              _currentAreaLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: widget.category.color,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 4),
                   ],

@@ -22,6 +22,7 @@ class SensePageResult {
 
 class SensePageScreen extends StatefulWidget {
   final CategoryCriteria category;
+  final String areaLabel;
   final Map<String, QuestionScore> initialAnswers;
   final List<QuestionTopic> initialSenseTopics;
   final List<SenseItemRecord> initialItems;
@@ -32,6 +33,7 @@ class SensePageScreen extends StatefulWidget {
   const SensePageScreen({
     super.key,
     required this.category,
+    this.areaLabel = '',
     required this.initialAnswers,
     this.initialSenseTopics = const [],
     required this.initialItems,
@@ -227,6 +229,28 @@ class _SensePageScreenState extends State<SensePageScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (widget.areaLabel.isNotEmpty) ...[
+                    Row(
+                      children: [
+                        Icon(Icons.place,
+                            size: 14, color: widget.category.color),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            widget.areaLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: widget.category.color,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                  ],
                   Text(
                     title,
                     style: const TextStyle(
@@ -284,9 +308,8 @@ class _SensePageScreenState extends State<SensePageScreen> {
     final availableInbox = widget.inboxTopics
         .where((t) => !_consumedInboxIds.contains(t.id))
         .length;
-    final questionTopics = _answers.values
-        .expand((a) => a.topics)
-        .toList();
+    final questionTopics =
+        _answers.values.expand((a) => a.topics).toList();
 
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -348,7 +371,8 @@ class _SensePageScreenState extends State<SensePageScreen> {
             ),
             child: ListTile(
               onTap: () => _pickActionsForSenseTopic(idx),
-              leading: Icon(Icons.circle, size: 10, color: widget.category.color),
+              leading:
+                  Icon(Icons.circle, size: 10, color: widget.category.color),
               title: Text(topic.title,
                   style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
@@ -420,8 +444,8 @@ class _SensePageScreenState extends State<SensePageScreen> {
               color: AppColors.surface,
               child: ListTile(
                 dense: true,
-                leading:
-                    Icon(Icons.subdirectory_arrow_right, color: widget.category.color),
+                leading: Icon(Icons.subdirectory_arrow_right,
+                    color: widget.category.color),
                 title: Text(t.title),
                 subtitle: Text(
                   t.actions.isEmpty
@@ -509,8 +533,8 @@ class _SensePageScreenState extends State<SensePageScreen> {
                     IconButton(
                       icon: const Icon(Icons.delete_outline,
                           size: 20, color: AppColors.red),
-                      onPressed: () => setState(() =>
-                          _items.removeWhere((e) => e.id == item.id)),
+                      onPressed: () => setState(
+                          () => _items.removeWhere((e) => e.id == item.id)),
                     ),
                   ],
                 ),
@@ -701,7 +725,7 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
   late TextEditingController _obsCtrl;
   late TextEditingController _respCtrl;
   bool _showExtras = false;
-  bool _showMarkings = false; // Recolhida por padrão!
+  bool _showMarkings = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -863,14 +887,11 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. PERGUNTA
           Text(
             widget.question.text,
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 10),
-
-          // 2. PROBLEMA (O QUE ESTÁ ERRADO) LOGO ABAIXO DA PERGUNTA
           Row(
             children: [
               Expanded(
@@ -899,8 +920,6 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
               ),
             ],
           ),
-
-          // 3. LISTA DE TÓPICOS COM 3 PONTINHOS (⋮)
           if (ans.topics.isNotEmpty) ...[
             const SizedBox(height: 10),
             ...List.generate(ans.topics.length, (idx) {
@@ -998,8 +1017,6 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
               );
             }),
           ],
-
-          // 4. FOTO, OBSERVAÇÃO, RESPONSÁVEL E PRAZO
           Row(
             children: [
               TextButton.icon(
@@ -1080,8 +1097,6 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
             ),
             const SizedBox(height: 8),
           ],
-
-          // 5. MARCAÇÕES RECOLHIDAS POR PADRÃO
           InkWell(
             onTap: () => setState(() => _showMarkings = !_showMarkings),
             borderRadius: BorderRadius.circular(10),
@@ -1122,10 +1137,8 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
               ),
             ),
           ),
-
           if (_showMarkings) ...[
             const SizedBox(height: 10),
-            // LINHA 1: PENDENTE | EM ANDAMENTO | CONCLUÍDO (EM UMA LINHA SÓ)
             Row(
               children: [
                 _singleLineButton(
@@ -1154,7 +1167,6 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
               ],
             ),
             const SizedBox(height: 8),
-            // LINHA 2: CONFORME | PARCIAL | NÃO CONFORME (ABAIXO DO STATUS, SEM NÃO APLICÁVEL)
             Row(
               children: [
                 for (var i = 0; i < visibleCompliances.length; i++) ...[

@@ -209,6 +209,91 @@ class QuestionScore {
       );
 }
 
+class SenseItemRecord {
+  final String id;
+  final String categoryId;
+  final String senseName;
+  final String itemIdentified;
+  final List<String> selectedActions;
+  final String customAction;
+  final String observation;
+  final String smartTip;
+  final String decision;
+  final String execution;
+  final DateTime deadlineDate;
+  final String verification;
+
+  const SenseItemRecord({
+    required this.id,
+    required this.categoryId,
+    required this.senseName,
+    required this.itemIdentified,
+    required this.selectedActions,
+    this.customAction = '',
+    this.observation = '',
+    this.smartTip = '',
+    this.decision = '',
+    this.execution = '',
+    required this.deadlineDate,
+    this.verification = '',
+  });
+
+  List<String> get allChosenActions {
+    final list = List<String>.from(selectedActions);
+    if (customAction.trim().isNotEmpty) {
+      list.add(customAction.trim());
+    }
+    return list;
+  }
+
+  String toReadableSummary() {
+    final actionsText =
+        allChosenActions.isEmpty ? 'Nenhuma selecionada' : allChosenActions.join(', ');
+    return '''
+SENSO: $senseName
+IDENTIFICAÇÃO: $itemIdentified
+AÇÕES ESCOLHIDAS: $actionsText
+OBSERVAÇÃO: ${observation.isEmpty ? '-' : observation}
+DECISÃO (O que fazer): ${decision.isEmpty ? '-' : decision}
+EXECUÇÃO (Como fazer): ${execution.isEmpty ? '-' : execution}
+PRAZO (Quando fazer): ${formatDateBr(deadlineDate)}
+VERIFICAÇÃO (Acompanhar): ${verification.isEmpty ? '-' : verification}
+'''.trim();
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'categoryId': categoryId,
+        'senseName': senseName,
+        'itemIdentified': itemIdentified,
+        'selectedActions': selectedActions,
+        'customAction': customAction,
+        'observation': observation,
+        'smartTip': smartTip,
+        'decision': decision,
+        'execution': execution,
+        'deadlineDate': deadlineDate.toIso8601String(),
+        'verification': verification,
+      };
+
+  factory SenseItemRecord.fromJson(Map<String, dynamic> json) =>
+      SenseItemRecord(
+        id: json['id'] as String,
+        categoryId: json['categoryId'] as String,
+        senseName: json['senseName'] as String,
+        itemIdentified: json['itemIdentified'] as String,
+        selectedActions:
+            List<String>.from(json['selectedActions'] as List? ?? []),
+        customAction: (json['customAction'] as String?) ?? '',
+        observation: (json['observation'] as String?) ?? '',
+        smartTip: (json['smartTip'] as String?) ?? '',
+        decision: (json['decision'] as String?) ?? '',
+        execution: (json['execution'] as String?) ?? '',
+        deadlineDate: DateTime.parse(json['deadlineDate'] as String),
+        verification: (json['verification'] as String?) ?? '',
+      );
+}
+
 class AiAnalysisResult {
   final String diagnosis;
   final List<String> recordedProblems;
@@ -268,6 +353,7 @@ class AuditRecord {
   final DateTime createdAt;
   final List<CategoryCriteria> categories;
   final List<QuestionScore> answers;
+  final List<SenseItemRecord> itemRecords;
   final String generalObservation;
   final AiAnalysisResult? analysis;
 
@@ -281,6 +367,7 @@ class AuditRecord {
     required this.createdAt,
     required this.categories,
     required this.answers,
+    this.itemRecords = const [],
     this.generalObservation = '',
     this.analysis,
   });
@@ -329,7 +416,11 @@ class AuditRecord {
     return 'Necessita plano de ação imediato.';
   }
 
-  AuditRecord copyWith({AiAnalysisResult? analysis}) => AuditRecord(
+  AuditRecord copyWith({
+    AiAnalysisResult? analysis,
+    List<SenseItemRecord>? itemRecords,
+  }) =>
+      AuditRecord(
         id: id,
         templateId: templateId,
         templateName: templateName,
@@ -339,6 +430,7 @@ class AuditRecord {
         createdAt: createdAt,
         categories: categories,
         answers: answers,
+        itemRecords: itemRecords ?? this.itemRecords,
         generalObservation: generalObservation,
         analysis: analysis ?? this.analysis,
       );
@@ -353,6 +445,7 @@ class AuditRecord {
         'createdAt': createdAt.toIso8601String(),
         'categories': categories.map((c) => c.toJson()).toList(),
         'answers': answers.map((a) => a.toJson()).toList(),
+        'itemRecords': itemRecords.map((r) => r.toJson()).toList(),
         'generalObservation': generalObservation,
         'analysis': analysis?.toJson(),
       };
@@ -374,6 +467,11 @@ class AuditRecord {
         answers: (json['answers'] as List<dynamic>)
             .map((e) => QuestionScore.fromJson(e as Map<String, dynamic>))
             .toList(),
+        itemRecords: (json['itemRecords'] as List<dynamic>?)
+                ?.map((e) =>
+                    SenseItemRecord.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            const [],
         generalObservation: (json['generalObservation'] as String?) ?? '',
         analysis: json['analysis'] != null
             ? AiAnalysisResult.fromJson(

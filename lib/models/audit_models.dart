@@ -210,6 +210,40 @@ extension TaskStatusExt on TaskStatus {
   }
 }
 
+class QuestionTopic {
+  final String id;
+  final String title;
+  final List<String> actions;
+
+  const QuestionTopic({
+    required this.id,
+    required this.title,
+    this.actions = const [],
+  });
+
+  QuestionTopic copyWith({
+    String? title,
+    List<String>? actions,
+  }) =>
+      QuestionTopic(
+        id: id,
+        title: title ?? this.title,
+        actions: actions ?? this.actions,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'actions': actions,
+      };
+
+  factory QuestionTopic.fromJson(Map<String, dynamic> json) => QuestionTopic(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        actions: List<String>.from(json['actions'] as List? ?? []),
+      );
+}
+
 class QuestionScore {
   final String questionId;
   final String categoryId;
@@ -219,6 +253,7 @@ class QuestionScore {
   final String observation;
   final String problemDescription;
   final String chosenAction;
+  final List<QuestionTopic> topics;
   final String responsible;
   final DateTime? dueDate;
   final TaskStatus actionStatus;
@@ -234,6 +269,7 @@ class QuestionScore {
     this.observation = '',
     this.problemDescription = '',
     this.chosenAction = '',
+    this.topics = const [],
     this.responsible = '',
     this.dueDate,
     this.actionStatus = TaskStatus.pendente,
@@ -248,6 +284,7 @@ class QuestionScore {
     String? observation,
     String? problemDescription,
     String? chosenAction,
+    List<QuestionTopic>? topics,
     String? responsible,
     DateTime? dueDate,
     TaskStatus? actionStatus,
@@ -263,6 +300,7 @@ class QuestionScore {
       observation: observation ?? this.observation,
       problemDescription: problemDescription ?? this.problemDescription,
       chosenAction: chosenAction ?? this.chosenAction,
+      topics: topics ?? this.topics,
       responsible: responsible ?? this.responsible,
       dueDate: dueDate ?? this.dueDate,
       actionStatus: actionStatus ?? this.actionStatus,
@@ -281,6 +319,7 @@ class QuestionScore {
         'observation': observation,
         'problemDescription': problemDescription,
         'chosenAction': chosenAction,
+        'topics': topics.map((t) => t.toJson()).toList(),
         'responsible': responsible,
         'dueDate': dueDate?.toIso8601String(),
         'actionStatus': actionStatus.name,
@@ -315,6 +354,10 @@ class QuestionScore {
       observation: (json['observation'] as String?) ?? '',
       problemDescription: (json['problemDescription'] as String?) ?? '',
       chosenAction: (json['chosenAction'] as String?) ?? '',
+      topics: (json['topics'] as List<dynamic>?)
+              ?.map((e) => QuestionTopic.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
       responsible: (json['responsible'] as String?) ?? '',
       dueDate: json['dueDate'] != null
           ? DateTime.parse(json['dueDate'] as String)

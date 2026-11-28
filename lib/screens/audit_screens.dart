@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import '../data/area_hierarchy_data.dart';
 import '../models/audit_models.dart';
 import '../services/export_service.dart';
 import '../widgets/five_s_widgets.dart';
+import 'area_selection_screen.dart';
 import 'sense_page_screen.dart';
 
 class NewAuditScreen extends StatefulWidget {
@@ -11,6 +11,8 @@ class NewAuditScreen extends StatefulWidget {
   final List<AuditTemplate> templates;
   final AuditTemplate initialTemplate;
   final String auditorName;
+  final String? initialArea;
+  final String? initialDescription;
   final List<OrgCategory> customCategories;
   final Future<void> Function(List<OrgCategory>)? onSaveCustomCategories;
   final List<QuestionTopic> inboxTopics;
@@ -23,6 +25,8 @@ class NewAuditScreen extends StatefulWidget {
     required this.templates,
     required this.initialTemplate,
     required this.auditorName,
+    this.initialArea,
+    this.initialDescription,
     this.customCategories = const [],
     this.onSaveCustomCategories,
     this.inboxTopics = const [],
@@ -36,67 +40,34 @@ class NewAuditScreen extends StatefulWidget {
 
 class _NewAuditScreenState extends State<NewAuditScreen> {
   late AuditTemplate _template;
-  late TextEditingController _areaCtrl;
-  late TextEditingController _respCtrl;
-  final _obsCtrl = TextEditingController();
-  final _searchCtrl = TextEditingController();
-  final _picker = ImagePicker();
-
+  late String _areaText;
+  late String _auditor;
+  late TextEditingController _obsCtrl;
   late Map<String, QuestionScore> _answers;
   final List<QuestionTopic> _senseTopics = [];
   final List<SenseItemRecord> _itemRecords = [];
   late List<QuestionTopic> _availableInbox;
   late List<OrgCategory> _customCategories;
-  late String _selectedCategoryId;
-  final Set<String> _expandedAreaIds = {};
-  String _searchQuery = '';
-  int _tab = 0; // 0 = Áreas e Ambientes, 1 = 5 Sensos, 2 = Detalhes
 
   @override
   void initState() {
     super.initState();
     _template = widget.initialTemplate;
-    _customCategories = List.from(widget.customCategories);
+    _areaText = (widget.initialArea != null && widget.initialArea!.isNotEmpty)
+        ? widget.initialArea!
+        : _template.areaDefault;
+    _auditor = widget.auditorName;
+    _obsCtrl = TextEditingController(text: widget.initialDescription ?? '');
     _availableInbox = List.from(widget.inboxTopics);
-    _respCtrl = TextEditingController(text: widget.auditorName);
-
-    switch (widget.initialMode) {
-      case AuditMode.pessoal:
-        _selectedCategoryId = 'pessoal';
-        _areaCtrl =
-            TextEditingController(text: 'Pessoal › Casa e ambientes');
-        break;
-      case AuditMode.profissional:
-        _selectedCategoryId = 'profissional';
-        _areaCtrl =
-            TextEditingController(text: 'Profissional › Produção / Escritório');
-        break;
-      case AuditMode.personalizado:
-        _selectedCategoryId = 'digital';
-        _areaCtrl = TextEditingController(text: 'Digital › Computador');
-        break;
-    }
+    _customCategories = List.from(widget.customCategories);
     _initAnswers();
   }
 
   @override
   void dispose() {
-    _areaCtrl.dispose();
-    _respCtrl.dispose();
     _obsCtrl.dispose();
-    _searchCtrl.dispose();
     super.dispose();
   }
-
-  List<OrgCategory> get _allCategories => [
-        ...AreaHierarchyData.builtInCategories,
-        ..._customCategories,
-      ];
-
-  OrgCategory get _currentCategory => _allCategories.firstWhere(
-        (c) => c.id == _selectedCategoryId,
-        orElse: () => _allCategories.first,
-      );
 
   void _initAnswers() {
     _answers = {};
@@ -128,147 +99,32 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
     return max == 0 ? 0 : (sum / max) * 100.0;
   }
 
-  void _selectEnvironment(
-    OrgCategory category,
-    String environment,
-  ) {
-    final local = category.defaultLocal?.trim() ?? '';
-    final formatted = local.isEmpty
-        ? '${category.name} › $environment'
-        : '${category.name} › $environment ($local)';
-    setState(() {
-      _areaCtrl.text = formatted;
-      if ((category.defaultResponsible?.isNotEmpty ?? false)) {
-        _respCtrl.text = category.defaultResponsible!;
-      }
-      _tab = 1; // Vai direto para a aba 5 Sensos
-    });
-  }
-
-  Future<void> _openCreateCustomCategory() async {
-    final catCtrl = TextEditingController();
-    final areaCtrl = TextEditingController();
-    final envCtrl = TextEditingController();
-    final localCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    final respCtrl = TextEditingController(text: _respCtrl.text);
-    String? beforePhoto;
-
-    final created = await showDialog<OrgCategory>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: AppColors.surface,
-          title: const Text('Criar minha própria categoria'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: catCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Nome da categoria *'),
-                ),
-                TextField(
-                  controller: areaCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Nome da área *'),
-                ),
-                TextField(
-                  controller: envCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Nome do ambiente *'),
-                ),
-                TextField(
-                  controller: localCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Local específico'),
-                ),
-                TextField(
-                  controller: descCtrl,
-                  decoration: const InputDecoration(labelText: 'Descrição'),
-                ),
-                TextField(
-                  controller: respCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Responsável pela auditoria'),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final img = await _picker.pickImage(
-                        source: ImageSource.camera, imageQuality: 70);
-                    if (img != null) {
-                      setDlg(() => beforePhoto = img.path);
-                    }
-                  },
-                  icon: const Icon(Icons.camera_alt, size: 16),
-                  label: Text(
-                      beforePhoto == null ? 'Foto do antes' : 'Foto salva ✓'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              style:
-                  ElevatedButton.styleFrom(backgroundColor: AppColors.green),
-              onPressed: () {
-                if (catCtrl.text.trim().isEmpty ||
-                    envCtrl.text.trim().isEmpty) {
-                  return;
-                }
-                final id = 'custom_${DateTime.now().millisecondsSinceEpoch}';
-                Navigator.pop(
-                  ctx,
-                  OrgCategory(
-                    id: id,
-                    name: catCtrl.text.trim(),
-                    subtitle: descCtrl.text.trim().isEmpty
-                        ? 'Categoria personalizada'
-                        : descCtrl.text.trim(),
-                    colorValue: 0xFF7B2CBF,
-                    iconKey: 'other',
-                    isCustom: true,
-                    defaultLocal: localCtrl.text.trim(),
-                    description: descCtrl.text.trim(),
-                    defaultResponsible: respCtrl.text.trim(),
-                    beforePhotoPath: beforePhoto,
-                    areas: [
-                      AreaGroup(
-                        id: '${id}_area',
-                        name: areaCtrl.text.trim().isEmpty
-                            ? 'Área Personalizada'
-                            : areaCtrl.text.trim(),
-                        environments: [envCtrl.text.trim()],
-                      ),
-                    ],
-                  ),
-                );
-              },
-              child: const Text('Salvar',
-                  style: TextStyle(color: Colors.white)),
-            ),
-          ],
+  Future<void> _changeArea() async {
+    final selection = await Navigator.push<AreaSelectionResult>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AreaSelectionScreen(
+          initialMode: widget.initialMode,
+          customCategories: _customCategories,
+          defaultResponsible: _auditor,
+          onSaveCustomCategories: (updated) async {
+            if (widget.onSaveCustomCategories != null) {
+              await widget.onSaveCustomCategories!(updated);
+            }
+            if (mounted) {
+              setState(() => _customCategories = updated);
+            }
+          },
         ),
       ),
     );
-
-    if (created != null) {
-      final updated = [..._customCategories, created];
-      if (widget.onSaveCustomCategories != null) {
-        await widget.onSaveCustomCategories!(updated);
-      }
-      if (!mounted) return;
+    if (selection != null && mounted) {
       setState(() {
-        _customCategories = updated;
-        _selectedCategoryId = created.id;
+        _areaText = selection.formattedAreaTitle;
+        if (selection.responsible.isNotEmpty) {
+          _auditor = selection.responsible;
+        }
       });
-      _selectEnvironment(created, created.areas.first.environments.first);
     }
   }
 
@@ -287,17 +143,25 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
       MaterialPageRoute(
         builder: (_) => SensePageScreen(
           category: cat,
-          areaLabel: _areaCtrl.text.trim(),
+          areaLabel: _areaText,
+          auditMode: widget.initialMode,
+          customCategories: _customCategories,
+          onSaveCustomCategories: (updated) async {
+            if (widget.onSaveCustomCategories != null) {
+              await widget.onSaveCustomCategories!(updated);
+            }
+            if (mounted) {
+              setState(() => _customCategories = updated);
+            }
+          },
           initialAnswers: initialCatAnswers,
           initialSenseTopics: initialCatTopics,
           initialItems: initialCatItems,
           inboxTopics: _availableInbox,
-          defaultResponsible: _respCtrl.text.trim().isEmpty
-              ? widget.auditorName
-              : _respCtrl.text.trim(),
+          defaultResponsible: _auditor,
           onSendTopicToPlan: widget.onSendTopicToPlan == null
               ? null
-              : (t) => widget.onSendTopicToPlan!(t, _areaCtrl.text.trim()),
+              : (t) => widget.onSendTopicToPlan!(t, _areaText),
         ),
       ),
     );
@@ -311,6 +175,10 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
         }
       }
       setState(() {
+        if (result.updatedAreaLabel != null &&
+            result.updatedAreaLabel!.isNotEmpty) {
+          _areaText = result.updatedAreaLabel!;
+        }
         _answers.addAll(result.answers);
         _senseTopics.removeWhere((t) => t.categoryId == cat.id);
         _senseTopics.addAll(result.senseTopics);
@@ -325,12 +193,8 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       templateId: _template.id,
       templateName: _template.name,
-      area: _areaCtrl.text.trim().isEmpty
-          ? _template.areaDefault
-          : _areaCtrl.text.trim(),
-      auditor: _respCtrl.text.trim().isEmpty
-          ? widget.auditorName
-          : _respCtrl.text.trim(),
+      area: _areaText.trim().isEmpty ? _template.areaDefault : _areaText.trim(),
+      auditor: _auditor,
       mode: _template.mode,
       createdAt: DateTime.now(),
       categories: _template.categories,
@@ -342,549 +206,170 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
     Navigator.pop(context, record);
   }
 
-  Widget _topTabButton(int index, String label) {
-    final active = _tab == index;
-    return Expanded(
-      child: InkWell(
-        onTap: () => setState(() => _tab = index),
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-          decoration: BoxDecoration(
-            color: active ? AppColors.blue : AppColors.card,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: active ? AppColors.blue : AppColors.border,
-            ),
-          ),
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: active ? FontWeight.bold : FontWeight.w500,
-                  color: active ? Colors.white : Colors.white70,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Nova Auditoria')),
-      body: Column(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-            child: Row(
-              children: [
-                _topTabButton(0, 'Áreas e Ambientes'),
-                const SizedBox(width: 6),
-                _topTabButton(1, '5 Sensos'),
-                const SizedBox(width: 6),
-                _topTabButton(2, 'Detalhes'),
-              ],
+          InkWell(
+            onTap: _changeArea,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.place, size: 16, color: AppColors.blue),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _areaText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const Text(
+                    'Trocar',
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.blue,
+                        fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
             ),
           ),
-          Expanded(
-            child: _tab == 0
-                ? _buildAreasTab()
-                : (_tab == 1 ? _buildFiveSTab() : _buildDetailsTab()),
+          const SizedBox(height: 12),
+          ...List.generate(_template.categories.length, (index) {
+            final cat = _template.categories[index];
+            final pct = _categoryPercent(cat);
+            final badgeLabel = _template.framework == '5S'
+                ? '${index + 1}S'
+                : (cat.code.length >= 2
+                    ? cat.code.substring(0, 2).toUpperCase()
+                    : cat.code.toUpperCase());
+
+            final catAnswers =
+                cat.questions.map((q) => _answers[q.id]!).toList();
+            final deviations =
+                catAnswers.where((a) => a.compliance.needsAction).length;
+            final catTopicsCount =
+                _senseTopics.where((t) => t.categoryId == cat.id).length +
+                    catAnswers.fold<int>(0, (s, a) => s + a.topics.length);
+            final catItemsCount =
+                _itemRecords.where((r) => r.categoryId == cat.id).length;
+
+            final infoParts = <String>[
+              '${cat.questions.length} perg.',
+              if (catTopicsCount > 0) '$catTopicsCount tóp.',
+              if (deviations > 0) '$deviations desv.',
+              if (catItemsCount > 0) '$catItemsCount reg.',
+            ].join(' • ');
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 7),
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: deviations > 0
+                      ? AppColors.yellow.withValues(alpha: 0.7)
+                      : AppColors.border,
+                ),
+              ),
+              child: ListTile(
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                leading: CircleAvatar(
+                  radius: 17,
+                  backgroundColor: cat.color,
+                  child: Text(
+                    badgeLabel,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12),
+                  ),
+                ),
+                title: Text(
+                  '${cat.code} – ${cat.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                subtitle: Text(
+                  infoParts,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: AppColors.textMuted, fontSize: 11),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${pct.round()}%',
+                      style: TextStyle(
+                        color: pct >= 85
+                            ? AppColors.green
+                            : (pct >= 65 ? AppColors.yellow : AppColors.red),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.chevron_right,
+                        size: 18, color: AppColors.textMuted),
+                  ],
+                ),
+                onTap: () => _openSensePage(cat),
+              ),
+            );
+          }),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _obsCtrl,
+            maxLines: 2,
+            decoration: InputDecoration(
+              labelText: 'Observações gerais (opcional)',
+              isDense: true,
+              filled: true,
+              fillColor: AppColors.card,
+              border:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.green,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: _finish,
+            icon: const Icon(Icons.check_circle, color: Colors.white),
+            label: const Text(
+              'Finalizar Auditoria',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold),
+            ),
           ),
         ],
       ),
-    );
-  }
-
-  // ==================== ABA 0: ÁREAS E AMBIENTES ====================
-
-  Widget _buildAreasTab() {
-    final q = _searchQuery.toLowerCase().trim();
-    final current = _currentCategory;
-
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchCtrl,
-                  onChanged: (v) => setState(() => _searchQuery = v),
-                  decoration: InputDecoration(
-                    hintText: 'Buscar ambiente (Quarto, Estoque...)',
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    suffixIcon: q.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, size: 18),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: AppColors.card,
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                style: IconButton.styleFrom(backgroundColor: AppColors.purple),
-                onPressed: _openCreateCustomCategory,
-                icon: const Icon(Icons.add, color: Colors.white),
-                tooltip: 'Criar minha própria categoria',
-              ),
-            ],
-          ),
-        ),
-        SizedBox(
-          height: 82,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-            children: _allCategories.map((cat) {
-              final selected = cat.id == current.id;
-              return GestureDetector(
-                onTap: () => setState(() => _selectedCategoryId = cat.id),
-                child: Container(
-                  width: 140,
-                  margin: const EdgeInsets.only(right: 8),
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? cat.color.withValues(alpha: 0.25)
-                        : AppColors.card,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: selected ? cat.color : AppColors.border,
-                      width: selected ? 1.8 : 1,
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(cat.icon, color: cat.color, size: 16),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(
-                              cat.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 12),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        cat.subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 10, color: AppColors.textMuted),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Expanded(
-          child: q.isNotEmpty
-              ? _buildSearchResults(q)
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-                  itemCount: current.areas.length,
-                  itemBuilder: (_, idx) {
-                    final area = current.areas[idx];
-                    final isExpanded = _expandedAreaIds.contains(area.id);
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: InkWell(
-                                  borderRadius: const BorderRadius.only(
-                                    topLeft: Radius.circular(12),
-                                    bottomLeft: Radius.circular(12),
-                                  ),
-                                  onTap: () =>
-                                      _selectEnvironment(current, area.name),
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        12, 11, 6, 11),
-                                    child: Row(
-                                      children: [
-                                        Icon(current.icon,
-                                            size: 18, color: current.color),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                area.name,
-                                                style: const TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 13),
-                                              ),
-                                              Text(
-                                                '${area.environments.length} opções • Toque para abrir 5S',
-                                                style: const TextStyle(
-                                                    fontSize: 11,
-                                                    color: AppColors.textMuted),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                onPressed: () {
-                                  setState(() {
-                                    if (isExpanded) {
-                                      _expandedAreaIds.remove(area.id);
-                                    } else {
-                                      _expandedAreaIds.add(area.id);
-                                    }
-                                  });
-                                },
-                                icon: Icon(
-                                  isExpanded
-                                      ? Icons.keyboard_arrow_up
-                                      : Icons.keyboard_arrow_down,
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (isExpanded)
-                            Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  children: area.environments.map((env) {
-                                    return ActionChip(
-                                      visualDensity: VisualDensity.compact,
-                                      backgroundColor: AppColors.surface,
-                                      side: BorderSide(
-                                          color: current.color
-                                              .withValues(alpha: 0.5)),
-                                      label: Text(env,
-                                          style: const TextStyle(fontSize: 12)),
-                                      onPressed: () =>
-                                          _selectEnvironment(current, env),
-                                    );
-                                  }).toList(),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSearchResults(String q) {
-    final matches = <Widget>[];
-    for (final cat in _allCategories) {
-      for (final area in cat.areas) {
-        for (final env in area.environments) {
-          if (env.toLowerCase().contains(q) ||
-              area.name.toLowerCase().contains(q) ||
-              cat.name.toLowerCase().contains(q)) {
-            matches.add(
-              Card(
-                color: AppColors.card,
-                child: ListTile(
-                  dense: true,
-                  leading: Icon(cat.icon, color: cat.color, size: 20),
-                  title: Text(env,
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('${cat.name} › ${area.name}',
-                      style: const TextStyle(fontSize: 11)),
-                  trailing: const Icon(Icons.chevron_right, size: 18),
-                  onTap: () => _selectEnvironment(cat, env),
-                ),
-              ),
-            );
-          }
-        }
-      }
-    }
-    if (matches.isEmpty) {
-      return const Center(
-        child: Text(
-          'Nenhum ambiente encontrado.\nToque no "+" ao lado da busca para criar.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: AppColors.textMuted),
-        ),
-      );
-    }
-    return ListView(padding: const EdgeInsets.all(14), children: matches);
-  }
-
-  // ==================== ABA 1: 5 SENSOS (COMPACTA) ====================
-
-  Widget _buildFiveSTab() {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-      children: [
-        InkWell(
-          onTap: () => setState(() => _tab = 0),
-          borderRadius: BorderRadius.circular(10),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.place, size: 16, color: AppColors.blue),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _areaCtrl.text.trim(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                ),
-                const Text(
-                  'Trocar',
-                  style: TextStyle(fontSize: 11, color: AppColors.blue),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        ...List.generate(_template.categories.length, (index) {
-          final cat = _template.categories[index];
-          final pct = _categoryPercent(cat);
-          final badgeLabel = _template.framework == '5S'
-              ? '${index + 1}S'
-              : (cat.code.length >= 2
-                  ? cat.code.substring(0, 2).toUpperCase()
-                  : cat.code.toUpperCase());
-
-          final catAnswers =
-              cat.questions.map((q) => _answers[q.id]!).toList();
-          final deviations =
-              catAnswers.where((a) => a.compliance.needsAction).length;
-          final catTopicsCount =
-              _senseTopics.where((t) => t.categoryId == cat.id).length +
-                  catAnswers.fold<int>(0, (s, a) => s + a.topics.length);
-          final catItemsCount =
-              _itemRecords.where((r) => r.categoryId == cat.id).length;
-
-          final infoParts = <String>[
-            '${cat.questions.length} perg.',
-            if (catTopicsCount > 0) '$catTopicsCount tóp.',
-            if (deviations > 0) '$deviations desv.',
-            if (catItemsCount > 0) '$catItemsCount reg.',
-          ].join(' • ');
-
-          return Container(
-            margin: const EdgeInsets.only(bottom: 7),
-            decoration: BoxDecoration(
-              color: AppColors.card,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: deviations > 0
-                    ? AppColors.yellow.withValues(alpha: 0.7)
-                    : AppColors.border,
-              ),
-            ),
-            child: ListTile(
-              dense: true,
-              visualDensity: VisualDensity.compact,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-              leading: CircleAvatar(
-                radius: 17,
-                backgroundColor: cat.color,
-                child: Text(
-                  badgeLabel,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12),
-                ),
-              ),
-              title: Text(
-                '${cat.code} – ${cat.name}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style:
-                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-              ),
-              subtitle: Text(
-                infoParts,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style:
-                    const TextStyle(color: AppColors.textMuted, fontSize: 11),
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '${pct.round()}%',
-                    style: TextStyle(
-                      color: pct >= 85
-                          ? AppColors.green
-                          : (pct >= 65 ? AppColors.yellow : AppColors.red),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.chevron_right,
-                      size: 18, color: AppColors.textMuted),
-                ],
-              ),
-              onTap: () => _openSensePage(cat),
-            ),
-          );
-        }),
-        const SizedBox(height: 10),
-        ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.green,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12)),
-          ),
-          onPressed: _finish,
-          icon: const Icon(Icons.check_circle, color: Colors.white),
-          label: const Text(
-            'Finalizar Auditoria',
-            style: TextStyle(
-                color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ==================== ABA 2: DETALHES ====================
-
-  Widget _buildDetailsTab() {
-    return ListView(
-      padding: const EdgeInsets.all(14),
-      children: [
-        const Text('Área / Local específico:',
-            style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
-        const SizedBox(height: 6),
-        TextField(
-          controller: _areaCtrl,
-          decoration: InputDecoration(
-            filled: true,
-            fillColor: AppColors.card,
-            prefixIcon: const Icon(Icons.place),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        const Text('Responsável pela auditoria:',
-            style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
-        const SizedBox(height: 6),
-        TextField(
-          controller: _respCtrl,
-          decoration: InputDecoration(
-            filled: true,
-            fillColor: AppColors.card,
-            prefixIcon: const Icon(Icons.person),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        const Text('Modelo de Checklist:',
-            style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
-        const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: DropdownButton<String>(
-            value: _template.id,
-            isExpanded: true,
-            underline: const SizedBox.shrink(),
-            items: widget.templates
-                .map((t) => DropdownMenuItem(value: t.id, child: Text(t.name)))
-                .toList(),
-            onChanged: (id) {
-              if (id == null) return;
-              setState(() {
-                _template = widget.templates.firstWhere((t) => t.id == id);
-                _initAnswers();
-                _senseTopics.clear();
-                _itemRecords.clear();
-              });
-            },
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _obsCtrl,
-          maxLines: 3,
-          decoration: InputDecoration(
-            labelText: 'Observações gerais (opcional)',
-            filled: true,
-            fillColor: AppColors.card,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-        ),
-      ],
     );
   }
 }

@@ -8,26 +8,36 @@ import 'item_action_screens.dart';
 
 class SensePageResult {
   final Map<String, QuestionScore> answers;
+  final List<QuestionTopic> senseTopics;
   final List<SenseItemRecord> items;
+  final List<String> consumedInboxIds;
 
   const SensePageResult({
     required this.answers,
+    required this.senseTopics,
     required this.items,
+    this.consumedInboxIds = const [],
   });
 }
 
 class SensePageScreen extends StatefulWidget {
   final CategoryCriteria category;
   final Map<String, QuestionScore> initialAnswers;
+  final List<QuestionTopic> initialSenseTopics;
   final List<SenseItemRecord> initialItems;
+  final List<QuestionTopic> inboxTopics;
   final String defaultResponsible;
+  final Future<void> Function(QuestionTopic)? onSendTopicToPlan;
 
   const SensePageScreen({
     super.key,
     required this.category,
     required this.initialAnswers,
+    this.initialSenseTopics = const [],
     required this.initialItems,
+    this.inboxTopics = const [],
     required this.defaultResponsible,
+    this.onSendTopicToPlan,
   });
 
   @override
@@ -36,13 +46,116 @@ class SensePageScreen extends StatefulWidget {
 
 class _SensePageScreenState extends State<SensePageScreen> {
   late Map<String, QuestionScore> _answers;
+  late List<QuestionTopic> _senseTopics;
   late List<SenseItemRecord> _items;
+  final List<String> _consumedInboxIds = [];
+  final _topicCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _answers = Map<String, QuestionScore>.from(widget.initialAnswers);
+    _senseTopics = List<QuestionTopic>.from(widget.initialSenseTopics);
     _items = List<SenseItemRecord>.from(widget.initialItems);
+  }
+
+  @override
+  void dispose() {
+    _topicCtrl.dispose();
+    super.dispose();
+  }
+
+  void _addSenseTopic() {
+    final text = _topicCtrl.text.trim();
+    if (text.isEmpty) return;
+    _topicCtrl.clear();
+    setState(() {
+      _senseTopics.add(
+        QuestionTopic(
+          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          title: text,
+          categoryId: widget.category.id,
+        ),
+      );
+    });
+  }
+
+  Future<void> _pullFromInbox() async {
+    final available = widget.inboxTopics
+        .where((t) => !_consumedInboxIds.contains(t.id))
+        .toList();
+    if (available.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Não há tópicos pendentes na Caixa de Entrada.')),
+      );
+      return;
+    }
+
+    final picked = await showModalBottomSheet<QuestionTopic>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Text(
+              'Puxar tópico da Caixa de Entrada',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+            const SizedBox(height: 10),
+            ...available.map(
+              (t) => Card(
+                color: AppColors.card,
+                child: ListTile(
+                  leading: const Icon(Icons.inbox, color: AppColors.blue),
+                  title: Text(t.title),
+                  subtitle: t.actions.isEmpty
+                      ? null
+                      : Text('Ações: ${t.actions.join(", ")}'),
+                  trailing: const Icon(Icons.add_circle_outline),
+                  onTap: () => Navigator.pop(ctx, t),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (picked != null && mounted) {
+      setState(() {
+        _senseTopics.add(picked.copyWith(categoryId: widget.category.id));
+        _consumedInboxIds.add(picked.id);
+      });
+    }
+  }
+
+  Future<void> _pickActionsForSenseTopic(int index) async {
+    final topic = _senseTopics[index];
+    final updated = await showTopicActionsSheet(
+      context: context,
+      categoryId: widget.category.id,
+      accentColor: widget.category.color,
+      topic: topic,
+    );
+    if (updated != null && mounted) {
+      setState(() => _senseTopics[index] = updated);
+    }
+  }
+
+  Future<void> _createCustomActionForSenseTopic(int index) async {
+    final custom = await showCreateActionDialog(context);
+    if (custom != null && custom.isNotEmpty && mounted) {
+      final topic = _senseTopics[index];
+      final next = List<String>.from(topic.actions);
+      if (!next.contains(custom)) next.add(custom);
+      setState(() => _senseTopics[index] = topic.copyWith(actions: next));
+    }
   }
 
   Future<void> _openRegisterItem({SenseItemRecord? editing}) async {
@@ -74,7 +187,12 @@ class _SensePageScreenState extends State<SensePageScreen> {
   void _saveAndClose() {
     Navigator.pop(
       context,
-      SensePageResult(answers: _answers, items: _items),
+      SensePageResult(
+        answers: _answers,
+        senseTopics: _senseTopics,
+        items: _items,
+        consumedInboxIds: _consumedInboxIds,
+      ),
     );
   }
 
@@ -82,15 +200,19 @@ class _SensePageScreenState extends State<SensePageScreen> {
   Widget build(BuildContext context) {
     final title = SenseActionLibrary.senseTitle(widget.category.id);
     final objective = SenseActionLibrary.senseObjective(widget.category.id);
+    final questionTopicsCount = _answers.values
+        .fold<int>(0, (sum, a) => sum + a.topics.length);
+    final totalTopics = _senseTopics.length + questionTopicsCount;
 
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: Text(widget.category.name),
           bottom: TabBar(
             indicatorColor: widget.category.color,
             tabs: [
+              Tab(text: 'Tópicos ($totalTopics)'),
               Tab(text: 'Perguntas (${widget.category.questions.length})'),
               Tab(text: 'Registros (${_items.length})'),
             ],
@@ -121,6 +243,7 @@ class _SensePageScreenState extends State<SensePageScreen> {
             Expanded(
               child: TabBarView(
                 children: [
+                  _buildTopicsTab(),
                   _buildQuestionsTab(),
                   _buildRecordsTab(),
                 ],
@@ -154,6 +277,162 @@ class _SensePageScreenState extends State<SensePageScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildTopicsTab() {
+    final availableInbox = widget.inboxTopics
+        .where((t) => !_consumedInboxIds.contains(t.id))
+        .length;
+    final questionTopics = _answers.values
+        .expand((a) => a.topics)
+        .toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _topicCtrl,
+                onSubmitted: (_) => _addSenseTopic(),
+                decoration: InputDecoration(
+                  labelText: 'Adicionar tópico em ${widget.category.name}',
+                  hintText: 'Ex.: Camisas que não uso mais...',
+                  isDense: true,
+                  filled: true,
+                  fillColor: AppColors.card,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filled(
+              style: IconButton.styleFrom(
+                  backgroundColor: widget.category.color),
+              onPressed: _addSenseTopic,
+              icon: const Icon(Icons.add, color: Colors.white),
+            ),
+          ],
+        ),
+        if (availableInbox > 0) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _pullFromInbox,
+            icon: const Icon(Icons.move_to_inbox),
+            label: Text('Puxar da Caixa de Entrada ($availableInbox)'),
+          ),
+        ],
+        const SizedBox(height: 14),
+        if (_senseTopics.isEmpty && questionTopics.isEmpty)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'Nenhum tópico neste senso ainda.\nAdicione acima ou nas perguntas.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textMuted),
+              ),
+            ),
+          ),
+        ...List.generate(_senseTopics.length, (idx) {
+          final topic = _senseTopics[idx];
+          return Card(
+            color: AppColors.card,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: AppColors.border),
+            ),
+            child: ListTile(
+              onTap: () => _pickActionsForSenseTopic(idx),
+              leading: Icon(Icons.circle, size: 10, color: widget.category.color),
+              title: Text(topic.title,
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                topic.actions.isEmpty
+                    ? 'Toque nos 3 pontinhos (⋮) para escolher ações'
+                    : 'Ações: ${topic.actions.join(", ")}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: topic.actions.isEmpty
+                      ? AppColors.textMuted
+                      : AppColors.green,
+                ),
+              ),
+              trailing: PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert),
+                color: AppColors.surface,
+                onSelected: (choice) async {
+                  if (choice == 'actions') {
+                    await _pickActionsForSenseTopic(idx);
+                  } else if (choice == 'custom') {
+                    await _createCustomActionForSenseTopic(idx);
+                  } else if (choice == 'plan' &&
+                      widget.onSendTopicToPlan != null) {
+                    await widget.onSendTopicToPlan!(topic);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Tópico enviado ao Plano de Ação!'),
+                          backgroundColor: AppColors.green,
+                        ),
+                      );
+                    }
+                  } else if (choice == 'remove') {
+                    setState(() => _senseTopics.removeAt(idx));
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'actions',
+                    child: Text('Sugestões e ações escolhidas'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'custom',
+                    child: Text('Criar outra ação'),
+                  ),
+                  if (widget.onSendTopicToPlan != null)
+                    const PopupMenuItem(
+                      value: 'plan',
+                      child: Text('Enviar para Plano de Ação'),
+                    ),
+                  const PopupMenuItem(
+                    value: 'remove',
+                    child: Text('Remover tópico'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+        if (questionTopics.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const Text(
+            'Tópicos adicionados nas Perguntas:',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 6),
+          ...questionTopics.map(
+            (t) => Card(
+              color: AppColors.surface,
+              child: ListTile(
+                dense: true,
+                leading:
+                    Icon(Icons.subdirectory_arrow_right, color: widget.category.color),
+                title: Text(t.title),
+                subtitle: Text(
+                  t.actions.isEmpty
+                      ? 'Sem ações ainda'
+                      : 'Ações: ${t.actions.join(", ")}',
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -200,7 +479,7 @@ class _SensePageScreenState extends State<SensePageScreen> {
             child: Padding(
               padding: EdgeInsets.all(24),
               child: Text(
-                'Nenhum item ou situação registrada neste senso ainda.\nToque no botão acima para registrar com lista de opções.',
+                'Nenhum registro detalhado neste senso ainda.\nToque no botão acima para registrar com lista de opções.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.textMuted),
               ),
@@ -243,6 +522,159 @@ class _SensePageScreenState extends State<SensePageScreen> {
   }
 }
 
+Future<String?> showCreateActionDialog(BuildContext context) async {
+  final ctrl = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: AppColors.surface,
+      title: const Text('Criar outra ação'),
+      content: TextField(
+        controller: ctrl,
+        autofocus: true,
+        decoration: const InputDecoration(
+          hintText: 'Digite a ação personalizada...',
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar')),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: AppColors.green),
+          onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+          child: const Text('Adicionar', style: TextStyle(color: Colors.white)),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<QuestionTopic?> showTopicActionsSheet({
+  required BuildContext context,
+  required String categoryId,
+  required Color accentColor,
+  required QuestionTopic topic,
+}) async {
+  final recognition = SenseActionLibrary.recognizeSituation(
+    topic.title,
+    forcedCategoryId: categoryId,
+  );
+  final baseOptions = SenseActionLibrary.optionsFor(categoryId);
+  final allOptions = <String>{
+    ...baseOptions,
+    ...topic.actions,
+  }.toList();
+  final selected = Set<String>.from(topic.actions);
+
+  final result = await showModalBottomSheet<List<String>>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+    ),
+    builder: (ctx) {
+      return StatefulBuilder(
+        builder: (ctx, setSheet) {
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Sugestões e Ações — "${topic.title}"',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    recognition.smartTip,
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.textMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 260,
+                    child: Scrollbar(
+                      thumbVisibility: true,
+                      child: ListView.builder(
+                        itemCount: allOptions.length,
+                        itemBuilder: (_, i) {
+                          final opt = allOptions[i];
+                          final isStar =
+                              recognition.highlightedOptions.contains(opt);
+                          return CheckboxListTile(
+                            dense: true,
+                            value: selected.contains(opt),
+                            activeColor: accentColor,
+                            title: Text(
+                              isStar ? '★ $opt' : opt,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color:
+                                    isStar ? AppColors.yellow : Colors.white,
+                              ),
+                            ),
+                            onChanged: (v) {
+                              setSheet(() {
+                                if (v ?? false) {
+                                  selected.add(opt);
+                                } else {
+                                  selected.remove(opt);
+                                }
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final custom = await showCreateActionDialog(ctx);
+                          if (custom != null && custom.isNotEmpty) {
+                            setSheet(() {
+                              if (!allOptions.contains(custom)) {
+                                allOptions.add(custom);
+                              }
+                              selected.add(custom);
+                            });
+                          }
+                        },
+                        icon: const Icon(Icons.add, size: 16),
+                        label: const Text('Criar outra ação'),
+                      ),
+                      const Spacer(),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.green),
+                        onPressed: () =>
+                            Navigator.pop(ctx, selected.toList()),
+                        child: const Text('Confirmar',
+                            style: TextStyle(color: Colors.white)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+
+  if (result == null) return null;
+  return topic.copyWith(actions: result);
+}
+
 class _QuestionAuditCard extends StatefulWidget {
   final CategoryCriteria category;
   final AuditQuestion question;
@@ -269,6 +701,7 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
   late TextEditingController _obsCtrl;
   late TextEditingController _respCtrl;
   bool _showExtras = false;
+  bool _showMarkings = false; // Recolhida por padrão!
 
   @override
   bool get wantKeepAlive => true;
@@ -294,10 +727,8 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
 
   void _syncAndEmit(List<QuestionTopic> topics) {
     final probSummary = topics.map((t) => t.title).join('; ');
-    final actionSummary = topics
-        .expand((t) => t.actions)
-        .toSet()
-        .join(', ');
+    final actionSummary =
+        topics.expand((t) => t.actions).toSet().join(', ');
     widget.onChanged(
       widget.answer.copyWith(
         topics: topics,
@@ -318,173 +749,32 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
       QuestionTopic(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         title: text,
+        categoryId: widget.category.id,
       ),
     ];
     _syncAndEmit(updated);
   }
 
-  Future<void> _pickActionsSheet(int topicIndex) async {
-    final topic = widget.answer.topics[topicIndex];
-    final recognition = SenseActionLibrary.recognizeSituation(
-      topic.title,
-      forcedCategoryId: widget.category.id,
-    );
-    final baseOptions = SenseActionLibrary.optionsFor(widget.category.id);
-    final allOptions = <String>{
-      ...baseOptions,
-      ...topic.actions,
-    }.toList();
-    final selected = Set<String>.from(topic.actions);
-
-    final result = await showModalBottomSheet<List<String>>(
+  Future<void> _pickActions(int topicIndex) async {
+    final updated = await showTopicActionsSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheet) {
-            return SafeArea(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                    16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Sugestões e Ações — "${topic.title}"',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 15),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      recognition.smartTip,
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.textMuted),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      height: 260,
-                      child: Scrollbar(
-                        thumbVisibility: true,
-                        child: ListView.builder(
-                          itemCount: allOptions.length,
-                          itemBuilder: (_, i) {
-                            final opt = allOptions[i];
-                            final isStar =
-                                recognition.highlightedOptions.contains(opt);
-                            return CheckboxListTile(
-                              dense: true,
-                              value: selected.contains(opt),
-                              activeColor: widget.category.color,
-                              title: Text(
-                                isStar ? '★ $opt' : opt,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color:
-                                      isStar ? AppColors.yellow : Colors.white,
-                                ),
-                              ),
-                              onChanged: (v) {
-                                setSheet(() {
-                                  if (v ?? false) {
-                                    selected.add(opt);
-                                  } else {
-                                    selected.remove(opt);
-                                  }
-                                });
-                              },
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: () async {
-                            final custom = await _showCreateActionDialog();
-                            if (custom != null && custom.isNotEmpty) {
-                              setSheet(() {
-                                if (!allOptions.contains(custom)) {
-                                  allOptions.add(custom);
-                                }
-                                selected.add(custom);
-                              });
-                            }
-                          },
-                          icon: const Icon(Icons.add, size: 16),
-                          label: const Text('Criar outra ação'),
-                        ),
-                        const Spacer(),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.green),
-                          onPressed: () =>
-                              Navigator.pop(ctx, selected.toList()),
-                          child: const Text('Confirmar',
-                              style: TextStyle(color: Colors.white)),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+      categoryId: widget.category.id,
+      accentColor: widget.category.color,
+      topic: widget.answer.topics[topicIndex],
     );
-
-    if (result != null && mounted) {
+    if (updated != null && mounted) {
       final list = List<QuestionTopic>.from(widget.answer.topics);
-      list[topicIndex] = topic.copyWith(actions: result);
+      list[topicIndex] = updated;
       _syncAndEmit(list);
     }
   }
 
-  Future<String?> _showCreateActionDialog() async {
-    final ctrl = TextEditingController();
-    final created = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text('Criar outra ação'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'Digite a ação personalizada...',
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancelar')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.green),
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Adicionar',
-                style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-    return created;
-  }
-
   Future<void> _addCustomActionToTopic(int topicIndex) async {
-    final custom = await _showCreateActionDialog();
+    final custom = await showCreateActionDialog(context);
     if (custom != null && custom.isNotEmpty && mounted) {
       final list = List<QuestionTopic>.from(widget.answer.topics);
       final current = List<String>.from(list[topicIndex].actions);
-      if (!current.contains(custom)) {
-        current.add(custom);
-      }
+      if (!current.contains(custom)) current.add(custom);
       list[topicIndex] = list[topicIndex].copyWith(actions: current);
       _syncAndEmit(list);
     }
@@ -512,10 +802,51 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
     }
   }
 
+  Widget _singleLineButton({
+    required String label,
+    required bool selected,
+    required Color activeColor,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+          decoration: BoxDecoration(
+            color: selected ? activeColor : AppColors.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? activeColor : AppColors.border,
+            ),
+          ),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                selected ? '✓ $label' : label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                  color: selected ? Colors.white : Colors.white70,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final ans = widget.answer;
+    final visibleCompliances = AnswerCompliance.values
+        .where((c) => c != AnswerCompliance.naoAplicavel)
+        .toList();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -589,7 +920,7 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
                     const SizedBox(width: 8),
                     Expanded(
                       child: InkWell(
-                        onTap: () => _pickActionsSheet(idx),
+                        onTap: () => _pickActions(idx),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -618,7 +949,7 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
                       color: AppColors.surface,
                       onSelected: (choice) {
                         if (choice == 'actions') {
-                          _pickActionsSheet(idx);
+                          _pickActions(idx);
                         } else if (choice == 'custom') {
                           _addCustomActionToTopic(idx);
                         } else if (choice == 'remove') {
@@ -750,54 +1081,103 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
             const SizedBox(height: 8),
           ],
 
-          // 5. STATUS (PENDENTE / EM ANDAMENTO / CONCLUÍDO)
-          const Divider(height: 14),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: TaskStatus.values.map((st) {
-              return ChoiceChip(
-                label: Text(st.label, style: const TextStyle(fontSize: 11)),
-                selected: ans.actionStatus == st,
-                selectedColor: AppColors.blue,
-                onSelected: (_) =>
-                    widget.onChanged(ans.copyWith(actionStatus: st)),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 8),
-
-          // 6. CONFORME / PARCIAL / NÃO CONFORME / NÃO APLICÁVEL (ABAIXO DE PENDENTE...)
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: AnswerCompliance.values.map((c) {
-              final selected = ans.compliance == c;
-              return ChoiceChip(
-                label: Text(
-                  c.label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: selected ? Colors.white : Colors.white70,
-                  ),
+          // 5. MARCAÇÕES RECOLHIDAS POR PADRÃO
+          InkWell(
+            onTap: () => setState(() => _showMarkings = !_showMarkings),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: ans.compliance.color.withValues(alpha: 0.5),
                 ),
-                selected: selected,
-                selectedColor: c.color,
-                onSelected: (_) {
-                  widget.onChanged(
-                    ans.copyWith(
-                      compliance: c,
-                      hasRecordedProblem:
-                          c.needsAction || ans.topics.isNotEmpty,
-                      responsible: _respCtrl.text.trim(),
-                      dueDate: ans.dueDate ??
-                          DateTime.now().add(const Duration(days: 7)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.circle, size: 10, color: ans.compliance.color),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${ans.compliance.label} • ${ans.actionStatus.label}',
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w600),
                     ),
-                  );
-                },
-              );
-            }).toList(),
+                  ),
+                  Text(
+                    _showMarkings ? 'Recolher' : 'Avaliar / Status',
+                    style: const TextStyle(
+                        fontSize: 11, color: AppColors.textMuted),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    _showMarkings
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 18,
+                  ),
+                ],
+              ),
+            ),
           ),
+
+          if (_showMarkings) ...[
+            const SizedBox(height: 10),
+            // LINHA 1: PENDENTE | EM ANDAMENTO | CONCLUÍDO (EM UMA LINHA SÓ)
+            Row(
+              children: [
+                _singleLineButton(
+                  label: TaskStatus.pendente.label,
+                  selected: ans.actionStatus == TaskStatus.pendente,
+                  activeColor: AppColors.blue,
+                  onTap: () => widget.onChanged(
+                      ans.copyWith(actionStatus: TaskStatus.pendente)),
+                ),
+                const SizedBox(width: 6),
+                _singleLineButton(
+                  label: TaskStatus.emAndamento.label,
+                  selected: ans.actionStatus == TaskStatus.emAndamento,
+                  activeColor: AppColors.blue,
+                  onTap: () => widget.onChanged(
+                      ans.copyWith(actionStatus: TaskStatus.emAndamento)),
+                ),
+                const SizedBox(width: 6),
+                _singleLineButton(
+                  label: TaskStatus.concluida.label,
+                  selected: ans.actionStatus == TaskStatus.concluida,
+                  activeColor: AppColors.blue,
+                  onTap: () => widget.onChanged(
+                      ans.copyWith(actionStatus: TaskStatus.concluida)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // LINHA 2: CONFORME | PARCIAL | NÃO CONFORME (ABAIXO DO STATUS, SEM NÃO APLICÁVEL)
+            Row(
+              children: [
+                for (var i = 0; i < visibleCompliances.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  _singleLineButton(
+                    label: visibleCompliances[i].label,
+                    selected: ans.compliance == visibleCompliances[i],
+                    activeColor: visibleCompliances[i].color,
+                    onTap: () => widget.onChanged(
+                      ans.copyWith(
+                        compliance: visibleCompliances[i],
+                        hasRecordedProblem: visibleCompliances[i].needsAction ||
+                            ans.topics.isNotEmpty,
+                        responsible: _respCtrl.text.trim(),
+                        dueDate: ans.dueDate ??
+                            DateTime.now().add(const Duration(days: 7)),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
         ],
       ),
     );

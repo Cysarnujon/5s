@@ -613,8 +613,13 @@ class _SenseItemRegisterScreenState extends State<SenseItemRegisterScreen> {
 
 class WhatCanIDoScreen extends StatefulWidget {
   final Future<void> Function(SenseItemRecord) onCreateAction;
+  final String? initialSituation;
 
-  const WhatCanIDoScreen({super.key, required this.onCreateAction});
+  const WhatCanIDoScreen({
+    super.key,
+    required this.onCreateAction,
+    this.initialSituation,
+  });
 
   @override
   State<WhatCanIDoScreen> createState() => _WhatCanIDoScreenState();
@@ -630,6 +635,16 @@ class _WhatCanIDoScreenState extends State<WhatCanIDoScreen> {
     'Não consigo manter a limpeza',
     'Os funcionários não seguem os padrões',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialSituation != null &&
+        widget.initialSituation!.trim().isNotEmpty) {
+      _ctrl.text = widget.initialSituation!.trim();
+      _result = SenseActionLibrary.recognizeSituation(_ctrl.text);
+    }
+  }
 
   @override
   void dispose() {

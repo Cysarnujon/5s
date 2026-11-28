@@ -214,33 +214,39 @@ class QuestionTopic {
   final String id;
   final String title;
   final List<String> actions;
+  final String categoryId;
 
   const QuestionTopic({
     required this.id,
     required this.title,
     this.actions = const [],
+    this.categoryId = '',
   });
 
   QuestionTopic copyWith({
     String? title,
     List<String>? actions,
+    String? categoryId,
   }) =>
       QuestionTopic(
         id: id,
         title: title ?? this.title,
         actions: actions ?? this.actions,
+        categoryId: categoryId ?? this.categoryId,
       );
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
         'actions': actions,
+        'categoryId': categoryId,
       };
 
   factory QuestionTopic.fromJson(Map<String, dynamic> json) => QuestionTopic(
         id: json['id'] as String,
         title: json['title'] as String,
         actions: List<String>.from(json['actions'] as List? ?? []),
+        categoryId: (json['categoryId'] as String?) ?? '',
       );
 }
 
@@ -526,6 +532,7 @@ class AuditRecord {
   final DateTime createdAt;
   final List<CategoryCriteria> categories;
   final List<QuestionScore> answers;
+  final List<QuestionTopic> senseTopics;
   final List<SenseItemRecord> itemRecords;
   final String generalObservation;
   final AiAnalysisResult? analysis;
@@ -540,6 +547,7 @@ class AuditRecord {
     required this.createdAt,
     required this.categories,
     required this.answers,
+    this.senseTopics = const [],
     this.itemRecords = const [],
     this.generalObservation = '',
     this.analysis,
@@ -604,6 +612,7 @@ class AuditRecord {
 
   AuditRecord copyWith({
     AiAnalysisResult? analysis,
+    List<QuestionTopic>? senseTopics,
     List<SenseItemRecord>? itemRecords,
   }) =>
       AuditRecord(
@@ -616,6 +625,7 @@ class AuditRecord {
         createdAt: createdAt,
         categories: categories,
         answers: answers,
+        senseTopics: senseTopics ?? this.senseTopics,
         itemRecords: itemRecords ?? this.itemRecords,
         generalObservation: generalObservation,
         analysis: analysis ?? this.analysis,
@@ -631,6 +641,7 @@ class AuditRecord {
         'createdAt': createdAt.toIso8601String(),
         'categories': categories.map((c) => c.toJson()).toList(),
         'answers': answers.map((a) => a.toJson()).toList(),
+        'senseTopics': senseTopics.map((t) => t.toJson()).toList(),
         'itemRecords': itemRecords.map((r) => r.toJson()).toList(),
         'generalObservation': generalObservation,
         'analysis': analysis?.toJson(),
@@ -653,6 +664,10 @@ class AuditRecord {
         answers: (json['answers'] as List<dynamic>)
             .map((e) => QuestionScore.fromJson(e as Map<String, dynamic>))
             .toList(),
+        senseTopics: (json['senseTopics'] as List<dynamic>?)
+                ?.map((e) => QuestionTopic.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            const [],
         itemRecords: (json['itemRecords'] as List<dynamic>?)
                 ?.map((e) =>
                     SenseItemRecord.fromJson(e as Map<String, dynamic>))

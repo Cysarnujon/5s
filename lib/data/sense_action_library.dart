@@ -21,74 +21,84 @@ class SmartRecognition {
 class SenseActionLibrary {
   static const Map<String, List<String>> optionsBySense = {
     'seiri': [
-      'Doar para alguém',
-      'Vender pela internet',
-      'Vender em brechó',
-      'Trocar com outras pessoas',
-      'Reciclar o tecido / material',
-      'Reutilizar como pano de limpeza',
-      'Transformar em outro produto',
-      'Consertar para voltar a usar',
-      'Guardar para uso futuro (com motivo)',
+      'Doar',
+      'Vender',
+      'Trocar',
+      'Reutilizar',
+      'Reciclar',
+      'Consertar',
+      'Compartilhar',
+      'Devolver',
+      'Transferir para outro setor',
+      'Guardar justificadamente',
       'Descartar corretamente',
-      'Devolver ao proprietário',
     ],
     'seiton': [
       'Criar um local específico',
-      'Separar por categoria',
-      'Separar por tamanho',
-      'Separar por cor',
+      'Separar por categorias',
       'Organizar por frequência de utilização',
-      'Colocar etiquetas de identificação',
+      'Organizar por tamanho',
+      'Organizar por cor',
+      'Criar etiquetas',
+      'Criar identificação visual',
       'Utilizar caixas organizadoras',
       'Utilizar divisórias',
-      'Criar identificação visual',
-      'Definir um lugar fixo',
-      'Reorganizar os espaços',
       'Criar um mapa de localização',
+      'Definir lugares fixos',
+      'Reorganizar armários e gavetas',
+      'Padronizar nomes de arquivos',
+      'Eliminar obstáculos',
     ],
     'seiso': [
-      'Lavar imediatamente',
+      'Limpar imediatamente',
+      'Lavar',
+      'Higienizar',
       'Remover manchas',
-      'Desinfetar, quando apropriado',
-      'Secar corretamente',
-      'Higienizar o local de armazenamento',
-      'Eliminar a origem da sujeira',
-      'Fazer limpeza preventiva',
-      'Criar cronograma de limpeza',
-      'Definir responsável pela limpeza',
+      'Remover poeira',
+      'Eliminar resíduos',
+      'Consertar vazamentos',
+      'Eliminar fontes de sujeira',
       'Substituir materiais danificados',
-      'Solicitar limpeza especializada',
-      'Registrar antes e depois',
+      'Organizar produtos de limpeza',
+      'Criar cronograma de limpeza',
+      'Definir responsáveis',
+      'Criar checklist de limpeza',
+      'Fazer manutenção preventiva',
+      'Contratar limpeza especializada',
     ],
     'seiketsu': [
-      'Criar um padrão de organização',
-      'Criar instruções visuais',
-      'Criar etiquetas',
-      'Criar um checklist',
-      'Definir regras de armazenamento',
       'Criar procedimentos',
-      'Definir frequência de verificação',
-      'Criar calendário de manutenção',
+      'Criar instruções de trabalho',
+      'Criar padrões visuais',
+      'Criar etiquetas padronizadas',
+      'Criar checklists',
+      'Criar cronogramas',
       'Definir responsáveis',
-      'Criar modelo de organização',
-      'Fotografar o padrão correto',
-      'Criar indicadores de acompanhamento',
+      'Criar regras de organização',
+      'Padronizar armazenamento',
+      'Padronizar identificação',
+      'Criar fotografias de referência',
+      'Criar indicadores',
+      'Realizar treinamentos',
+      'Revisar procedimentos',
+      'Criar modelos de auditoria',
     ],
     'shitsuke': [
-      'Criar hábito diário de organização',
+      'Criar hábitos diários',
       'Criar lembretes',
-      'Estabelecer horários',
-      'Criar rotina semanal',
+      'Criar rotinas semanais',
+      'Estabelecer metas',
       'Definir responsáveis',
-      'Fazer auditorias periódicas',
-      'Acompanhar cumprimento das regras',
-      'Criar metas',
+      'Criar calendário de auditorias',
       'Realizar treinamentos',
       'Fazer reuniões de acompanhamento',
+      'Criar campanhas de conscientização',
       'Reconhecer boas práticas',
-      'Criar plano de correção',
-      'Comparar resultados anteriores',
+      'Acompanhar tarefas pendentes',
+      'Criar indicadores de disciplina',
+      'Investigar problemas recorrentes',
+      'Criar ações preventivas',
+      'Comparar resultados',
     ],
   };
 
@@ -105,17 +115,68 @@ class SenseActionLibrary {
   static String senseTitle(String categoryId) {
     switch (categoryId) {
       case 'seiri':
-        return '1. Seiri – Utilização';
+        return '1º S – Seiri: Utilização';
       case 'seiton':
-        return '2. Seiton – Organização';
+        return '2º S – Seiton: Organização';
       case 'seiso':
-        return '3. Seiso – Limpeza';
+        return '3º S – Seiso: Limpeza';
       case 'seiketsu':
-        return '4. Seiketsu – Padronização';
+        return '4º S – Seiketsu: Padronização';
       case 'shitsuke':
-        return '5. Shitsuke – Disciplina';
+        return '5º S – Shitsuke: Disciplina';
       default:
         return 'Critério Personalizado';
+    }
+  }
+
+  static String senseObjective(String categoryId) {
+    switch (categoryId) {
+      case 'seiri':
+        return 'Identificar o que é necessário, desnecessário, útil ou está ocupando espaço sem necessidade.';
+      case 'seiton':
+        return 'Identificar se cada coisa possui um lugar adequado e se pode ser encontrada facilmente.';
+      case 'seiso':
+        return 'Identificar sujeiras, fontes de contaminação, problemas de conservação e oportunidades de prevenção.';
+      case 'seiketsu':
+        return 'Verificar se existem padrões definidos para manter a utilização, organização e limpeza.';
+      case 'shitsuke':
+        return 'Verificar se as pessoas mantêm os padrões e transformam as boas práticas em hábitos.';
+      default:
+        return 'Avaliar a conformidade dos critérios definidos.';
+    }
+  }
+
+  static List<String> extraFieldLabels(String categoryId) {
+    switch (categoryId) {
+      case 'seiri':
+        return ['Quantidade', 'Local', 'Problema encontrado'];
+      case 'seiton':
+        return ['Local', 'Problema encontrado'];
+      case 'seiso':
+        return ['Tipo de sujeira', 'Causa identificada'];
+      case 'seiketsu':
+        return ['Padrão inexistente ou inadequado', 'Padrão necessário'];
+      case 'shitsuke':
+        return ['Problema identificado', 'Frequência do problema', 'Responsável'];
+      default:
+        return ['Local', 'Problema encontrado'];
+    }
+  }
+
+  static String itemFieldLabel(String categoryId) {
+    switch (categoryId) {
+      case 'seiri':
+        return 'Item identificado';
+      case 'seiton':
+        return 'Item ou espaço identificado';
+      case 'seiso':
+        return 'Local ou objeto';
+      case 'seiketsu':
+        return 'Processo ou ambiente';
+      case 'shitsuke':
+        return 'Comportamento ou atividade';
+      default:
+        return 'Item ou situação identificada';
     }
   }
 
@@ -126,7 +187,6 @@ class SenseActionLibrary {
     final text = inputText.toLowerCase().trim();
     final cat = forcedCategoryId ?? detectSenseId(text);
 
-    // Reconhecimento específico de itens/situações
     if (text.contains('camisa') ||
         text.contains('roupa') ||
         text.contains('blusa') ||
@@ -135,13 +195,13 @@ class SenseActionLibrary {
         return const SmartRecognition(
           categoryId: 'seiri',
           smartTip:
-              'Antes de descartar, verifique se as peças estão em condições de doação, venda em brechó ou reutilização.',
+              'Antes de descartar, verifique se as peças estão em condições de doação, venda, troca ou reutilização.',
           highlightedOptions: [
-            'Doar para alguém',
-            'Vender em brechó',
-            'Vender pela internet',
-            'Reutilizar como pano de limpeza',
-            'Reciclar o tecido / material',
+            'Doar',
+            'Vender',
+            'Trocar',
+            'Reutilizar',
+            'Reciclar',
           ],
           suggestedDecision: 'Separar peças em bom estado para doação ou venda',
           suggestedExecution: 'Triar, lavar, dobrar e encaminhar ao destino escolhido',
@@ -153,13 +213,13 @@ class SenseActionLibrary {
         return const SmartRecognition(
           categoryId: 'seiton',
           smartTip:
-              'Deixe roupas de uso diário na altura dos olhos e separe por categoria, cor ou frequência.',
+              'Deixe roupas de uso diário em local acessível e separe por categoria, cor ou frequência.',
           highlightedOptions: [
             'Organizar por frequência de utilização',
-            'Separar por categoria',
-            'Separar por cor',
+            'Separar por categorias',
+            'Organizar por cor',
             'Utilizar divisórias',
-            'Definir um lugar fixo',
+            'Definir lugares fixos',
           ],
           suggestedDecision: 'Organizar roupas por frequência e categoria',
           suggestedExecution: 'Separar gavetas/cabides e aplicar divisórias',
@@ -171,34 +231,37 @@ class SenseActionLibrary {
         return const SmartRecognition(
           categoryId: 'seiso',
           smartTip:
-              'Peças com manchas ou odor devem ser higienizadas e bem secas antes de voltar ao armário para não contaminar outras.',
+              'Peças com manchas ou odor devem ser lavadas e bem secas antes de voltar ao armário.',
           highlightedOptions: [
-            'Lavar imediatamente',
+            'Lavar',
             'Remover manchas',
-            'Secar corretamente',
-            'Higienizar o local de armazenamento',
+            'Higienizar',
+            'Eliminar fontes de sujeira',
           ],
           suggestedDecision: 'Lavar e higienizar peças e o interior do armário',
-          suggestedExecution: 'Aplicar tira-manchas, lavar, secar ao sol/ventilado e limpar prateleiras',
+          suggestedExecution: 'Aplicar tira-manchas, lavar, secar bem e limpar prateleiras',
           suggestedVerification: 'Confirmar ausência de odor e manchas',
           preventionTip: 'Nunca guardar roupas úmidas e ventilar o armário semanalmente.',
         );
       }
     }
 
-    if (text.contains('sapato') || text.contains('tênis') || text.contains('calcado') || text.contains('calçado')) {
+    if (text.contains('sapato') ||
+        text.contains('tênis') ||
+        text.contains('calcado') ||
+        text.contains('calçado')) {
       return const SmartRecognition(
         categoryId: 'seiri',
         smartTip:
-            'Calçados sem uso ocupam muito espaço. Avalie se valem conserto ou podem ser doados.',
+            'Calçados sem uso ocupam muito espaço. Avalie se valem conserto ou podem ser doados/reciclados.',
         highlightedOptions: [
-          'Consertar para voltar a usar',
-          'Doar para alguém',
-          'Reciclar o tecido / material',
+          'Consertar',
+          'Doar',
+          'Reciclar',
           'Descartar corretamente',
         ],
         suggestedDecision: 'Separar calçados sem uso para conserto, doação ou descarte',
-        suggestedExecution: 'Limpar os pares utilizáveis, separar os danificados e liberar a sapateira',
+        suggestedExecution: 'Limpar os pares utilizáveis, separar danificados e liberar a sapateira',
         suggestedVerification: 'Conferir se restaram apenas pares em uso',
         preventionTip: 'Manter limite fixo de pares conforme espaço da sapateira.',
       );
@@ -213,14 +276,14 @@ class SenseActionLibrary {
         return const SmartRecognition(
           categoryId: 'seiso',
           smartTip:
-              'Poeira em eletrônicos causa superaquecimento. Use pano seco/álcool isopropílico com o aparelho desligado.',
+              'Poeira em eletrônicos causa superaquecimento. Faça limpeza preventiva com o aparelho desligado.',
           highlightedOptions: [
-            'Fazer limpeza preventiva',
-            'Eliminar a origem da sujeira',
+            'Remover poeira',
+            'Fazer manutenção preventiva',
             'Criar cronograma de limpeza',
           ],
-          suggestedDecision: 'Realizar limpeza técnica preventiva no equipamento',
-          suggestedExecution: 'Desligar da tomada, remover poeira das saídas de ar e limpar tela/teclado',
+          suggestedDecision: 'Realizar limpeza preventiva no equipamento',
+          suggestedExecution: 'Desligar da tomada, remover poeira e limpar tela/teclado',
           suggestedVerification: 'Equipamento limpo e sem acúmulo de pó',
           preventionTip: 'Incluir limpeza leve semanal na rotina da estação de trabalho.',
         );
@@ -228,11 +291,11 @@ class SenseActionLibrary {
       return const SmartRecognition(
         categoryId: 'seiri',
         smartTip:
-            'Eletrônicos antigos têm valor de revenda/reparo e nunca devem ir para o lixo comum por causa dos metais.',
+            'Eletrônicos antigos têm valor de venda/conserto e não devem ir para o lixo comum.',
         highlightedOptions: [
-          'Vender pela internet',
-          'Doar para alguém',
-          'Consertar para voltar a usar',
+          'Vender',
+          'Doar',
+          'Consertar',
           'Descartar corretamente',
         ],
         suggestedDecision: 'Vender, doar ou destinar eletrônico para ponto de coleta',
@@ -249,137 +312,103 @@ class SenseActionLibrary {
       return SmartRecognition(
         categoryId: cat == 'seiton' ? 'seiton' : 'seiri',
         smartTip:
-            'Papéis acumulados e arquivos duplicados consomem tempo de busca. Digitalize o essencial e padronize nomes.',
+            'Papéis acumulados e arquivos duplicados atrasam buscas. Digitalize o essencial e padronize nomes.',
         highlightedOptions: cat == 'seiton'
-            ? [
-                'Separar por categoria',
-                'Colocar etiquetas de identificação',
+            ? const [
+                'Separar por categorias',
+                'Padronizar nomes de arquivos',
+                'Criar etiquetas',
                 'Utilizar caixas organizadoras',
-                'Criar um mapa de localização',
               ]
-            : [
-                'Reciclar o tecido / material',
-                'Guardar para uso futuro (com motivo)',
+            : const [
+                'Reciclar',
+                'Guardar justificadamente',
                 'Descartar corretamente',
               ],
-        suggestedDecision: 'Digitalizar documentos úteis, organizar pastas e reciclar papéis obsoletos',
-        suggestedExecution: 'Escanear documentos importantes, nomear com padrão Data_Assunto e reciclar o restante',
+        suggestedDecision: 'Organizar arquivos, digitalizar úteis e descartar/reciclar obsoletos',
+        suggestedExecution: 'Separar documentos necessários, padronizar nomes e reciclar papéis antigos',
         suggestedVerification: 'Encontrar qualquer documento em menos de 30 segundos',
-        preventionTip: 'Adotar regra de "papel zero" e revisão mensal da pasta Downloads.',
-      );
-    }
-
-    if (text.contains('ferramenta') ||
-        text.contains('estoque') ||
-        text.contains('almoxarifado') ||
-        text.contains('material')) {
-      return SmartRecognition(
-        categoryId: cat,
-        smartTip:
-            'Em ferramentas e estoques, a gestão visual (etiquetas, painel de sombras e local fixo) reduz drasticamente perdas e tempo de procura.',
-        highlightedOptions: optionsFor(cat).take(5).toList(),
-        suggestedDecision: 'Definir local fixo e identificação visual para materiais/estoque',
-        suggestedExecution: 'Triar itens sem uso, agrupar por categoria/frequência e aplicar etiquetas',
-        suggestedVerification: 'Validar com a equipe se todos localizam os itens sem dúvida',
-        preventionTip: 'Criar padrão fotográfico do posto ideal e auditar semanalmente.',
-      );
-    }
-
-    if (text.contains('alimento') || text.contains('vencid') || text.contains('geladeira')) {
-      return const SmartRecognition(
-        categoryId: 'seiri',
-        smartTip:
-            'Alimentos vencidos oferecem risco à saúde e devem ser descartados imediatamente, higienizando a prateleira.',
-        highlightedOptions: [
-          'Descartar corretamente',
-          'Guardar para uso futuro (com motivo)',
-        ],
-        suggestedDecision: 'Descartar itens vencidos e organizar os válidos por validade (PVPS)',
-        suggestedExecution: 'Retirar vencidos, limpar prateleira e colocar os mais próximos do vencimento na frente',
-        suggestedVerification: 'Nenhum item vencido restante',
-        preventionTip: 'Checar validades semanalmente antes das compras.',
+        preventionTip: 'Adotar revisão mensal de papéis e arquivos digitais.',
       );
     }
 
     if (text.contains('vazamento') ||
-        text.contains('suja') ||
-        text.contains('sujeira') ||
+        text.contains('suj') ||
         text.contains('poeira') ||
         text.contains('limp') ||
         text.contains('mancha')) {
       return const SmartRecognition(
         categoryId: 'seiso',
         smartTip:
-            'Não basta limpar uma vez: identifique e bloqueie a fonte da sujeira para reduzir retrabalho.',
+            'Não basta limpar uma vez: identifique e elimine a fonte da sujeira para evitar retrabalho.',
         highlightedOptions: [
-          'Eliminar a origem da sujeira',
-          'Fazer limpeza preventiva',
+          'Limpar imediatamente',
+          'Eliminar fontes de sujeira',
+          'Consertar vazamentos',
           'Criar cronograma de limpeza',
-          'Registrar antes e depois',
         ],
-        suggestedDecision: 'Limpar o local e bloquear a fonte recorrente da sujeira',
-        suggestedExecution: 'Executar limpeza completa, reparar/proteger o foco e registrar foto antes/depois',
+        suggestedDecision: 'Limpar o local e eliminar a fonte recorrente da sujeira',
+        suggestedExecution: 'Executar limpeza completa, reparar o foco e definir checklist',
         suggestedVerification: 'Verificar se o ambiente permanece limpo após 7 dias',
-        preventionTip: 'Definir checklist rápido de 5 minutos ao fim do turno/dia.',
+        preventionTip: 'Definir checklist rápido de limpeza diária.',
       );
     }
 
-    // Fallback inteligente por senso
     switch (cat) {
       case 'seiri':
         return SmartRecognition(
           categoryId: 'seiri',
           smartTip:
-              'Pergunte-se: "Usei isso nos últimos meses? Faz falta hoje?". Se não, escolha um destino útil abaixo.',
+              'Pergunte-se: "Isso tem finalidade hoje?". Se não tiver, escolha o melhor destino na lista abaixo.',
           highlightedOptions: optionsFor('seiri').take(5).toList(),
           suggestedDecision: 'Remover itens desnecessários da área',
           suggestedExecution: 'Separar por destino (doar, vender, reciclar ou descartar)',
           suggestedVerification: 'Confirmar que apenas itens necessários permaneceram',
-          preventionTip: 'Fazer triagem rápida mensal antes de comprar novos itens.',
+          preventionTip: 'Fazer triagem rápida mensal antes de adquirir novos itens.',
         );
       case 'seiton':
         return SmartRecognition(
           categoryId: 'seiton',
           smartTip:
-              'Defina um endereço fixo, fácil de enxergar e próximo de quem usa.',
+              'Defina um lugar fixo, identificado com etiqueta e fácil de acessar conforme a frequência de uso.',
           highlightedOptions: optionsFor('seiton').take(5).toList(),
-          suggestedDecision: 'Definir local fixo e identificação visual',
-          suggestedExecution: 'Agrupar por categoria/frequência e aplicar etiquetas',
-          suggestedVerification: 'Testar se qualquer pessoa encontra e guarda no mesmo lugar',
-          preventionTip: 'Devolver cada item imediatamente após o uso.',
+          suggestedDecision: 'Definir lugar fixo e identificação visual',
+          suggestedExecution: 'Separar por categoria/frequência e criar etiquetas',
+          suggestedVerification: 'Confirmar que qualquer pessoa encontra o item facilmente',
+          preventionTip: 'Devolver cada objeto ao lugar logo após o uso.',
         );
       case 'seiso':
         return SmartRecognition(
           categoryId: 'seiso',
           smartTip:
-              'Limpeza é inspeção: aproveite para checar desgastes, vazamentos e pontos de melhoria.',
+              'Limpeza é inspeção: identifique a causa da sujeira para prevenir novos acúmulos.',
           highlightedOptions: optionsFor('seiso').take(5).toList(),
-          suggestedDecision: 'Executar limpeza e eliminar fonte de sujeira',
-          suggestedExecution: 'Higienizar local/equipamento e definir rotina preventiva',
-          suggestedVerification: 'Comparar foto do antes e depois',
-          preventionTip: 'Criar cronograma simples com responsável definido.',
+          suggestedDecision: 'Limpar e eliminar fontes de sujeira',
+          suggestedExecution: 'Higienizar o ambiente e criar cronograma de limpeza',
+          suggestedVerification: 'Confirmar ambiente limpo e conservado',
+          preventionTip: 'Criar checklist de limpeza com responsável definido.',
         );
       case 'seiketsu':
         return SmartRecognition(
           categoryId: 'seiketsu',
           smartTip:
-              'Padronização evita que cada pessoa faça de um jeito. Fotos do "padrão ideal" funcionam melhor que textos longos.',
+              'Fotografias de referência e etiquetas padronizadas mantêm o mesmo padrão para todos.',
           highlightedOptions: optionsFor('seiketsu').take(5).toList(),
-          suggestedDecision: 'Criar padrão visual e checklist de verificação',
-          suggestedExecution: 'Fotografar o modelo ideal, criar etiquetas e publicar regras simples',
+          suggestedDecision: 'Criar padrão visual e procedimento simples',
+          suggestedExecution: 'Fotografar o padrão correto, criar etiquetas e checklist',
           suggestedVerification: 'Confirmar que todos seguem o mesmo padrão',
-          preventionTip: 'Revisar padrões quando houver mudança de layout ou equipe.',
+          preventionTip: 'Revisar os padrões periodicamente com a equipe/casa.',
         );
       default:
         return SmartRecognition(
           categoryId: 'shitsuke',
           smartTip:
-              'Disciplina nasce de rotina curta, lembretes visíveis e acompanhamento sem punição.',
+              'Disciplina vem de rotina simples, lembretes e acompanhamento contínuo dos resultados.',
           highlightedOptions: optionsFor('shitsuke').take(5).toList(),
-          suggestedDecision: 'Estabelecer rotina semanal e acompanhamento contínuo',
-          suggestedExecution: 'Definir horários fixos, lembretes e auditar periodicamente',
-          suggestedVerification: 'Comparar nota atual com a auditoria anterior',
-          preventionTip: 'Reconhecer boas práticas e corrigir desvios logo no início.',
+          suggestedDecision: 'Criar rotina e acompanhamento periódico',
+          suggestedExecution: 'Definir lembretes, responsáveis e metas semanais',
+          suggestedVerification: 'Comparar resultados com a auditoria anterior',
+          preventionTip: 'Reconhecer boas práticas e tratar desvios recorrentes na raiz.',
         );
     }
   }
@@ -392,9 +421,8 @@ class SenseActionLibrary {
         t.contains('não uso') ||
         t.contains('nao uso') ||
         t.contains('vencid') ||
-        t.contains('sobrando') ||
-        t.contains('duplicad') ||
-        t.contains('lixo')) {
+        t.contains('quebrad') ||
+        t.contains('duplicad')) {
       return 'seiri';
     }
     if (t.contains('desorgan') ||
@@ -403,7 +431,6 @@ class SenseActionLibrary {
         t.contains('bagun') ||
         t.contains('lugar') ||
         t.contains('estoque') ||
-        t.contains('achar') ||
         t.contains('encontrar')) {
       return 'seiton';
     }

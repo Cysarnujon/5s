@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'data/area_hierarchy_data.dart';
 import 'data/sense_action_library.dart';
 import 'models/audit_models.dart';
-import 'screens/area_selection_screen.dart';
 import 'screens/audit_screens.dart';
 import 'screens/extra_screens.dart';
 import 'screens/item_action_screens.dart';
@@ -398,33 +397,8 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _startNewAudit(AuditMode mode) async {
-    final selection = await Navigator.push<AreaSelectionResult>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => AreaSelectionScreen(
-          initialMode: mode,
-          customCategories: _customCategories,
-          defaultResponsible: _auditorName,
-          onSaveCustomCategories: (updated) async {
-            await _storage.saveCustomCategories(updated);
-            if (mounted) {
-              setState(() => _customCategories = updated);
-            }
-          },
-        ),
-      ),
-    );
-
-    if (selection == null || !mounted) return;
-
-    final effectiveMode = selection.categoryId == 'pessoal'
-        ? AuditMode.pessoal
-        : (selection.categoryId == 'profissional'
-            ? AuditMode.profissional
-            : mode);
-
     final matching = _templates
-        .where((t) => t.mode == effectiveMode && t.framework == '5S')
+        .where((t) => t.mode == mode && t.framework == '5S')
         .toList();
     final selectedTemplate =
         matching.isNotEmpty ? matching.first : _templates.first;
@@ -433,14 +407,17 @@ class _MainShellState extends State<MainShell> {
       context,
       MaterialPageRoute(
         builder: (_) => NewAuditScreen(
-          initialMode: effectiveMode,
+          initialMode: mode,
           templates: _templates,
           initialTemplate: selectedTemplate,
-          auditorName: selection.responsible.isNotEmpty
-              ? selection.responsible
-              : _auditorName,
-          initialArea: selection.formattedAreaTitle,
-          initialDescription: selection.description,
+          auditorName: _auditorName,
+          customCategories: _customCategories,
+          onSaveCustomCategories: (updated) async {
+            await _storage.saveCustomCategories(updated);
+            if (mounted) {
+              setState(() => _customCategories = updated);
+            }
+          },
           inboxTopics: _inboxTopics,
           onConsumeInboxTopics: _removeInboxTopicsByIds,
           onSendTopicToPlan: _sendTopicDirectlyToPlan,
@@ -602,7 +579,6 @@ class _MainShellState extends State<MainShell> {
             ],
           ),
         ),
-        // Ícones no canto inferior esquerdo abaixo das opções de modo de uso
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
           child: Row(

@@ -28,8 +28,15 @@ class AiAnalysisService {
     final lowest = catStats.first;
     final secondLowest = catStats.length > 1 ? catStats[1] : catStats.first;
 
-    // 1. Problemas REALMENTE registrados nos dados (ignorando Não Aplicável)
+    // 1. Problemas REALMENTE registrados nos dados
     final recordedProblems = <String>[];
+    for (final t in audit.senseTopics) {
+      final act =
+          t.actions.isEmpty ? 'sem ação escolhida' : t.actions.join(', ');
+      recordedProblems.add(
+          '[Senso ${t.categoryId.toUpperCase()}] Tópico: "${t.title}" → Ações: $act');
+    }
+
     for (final ans in audit.answers) {
       if (!ans.compliance.isApplicable) continue;
       if (ans.compliance.needsAction ||
@@ -75,7 +82,7 @@ class AiAnalysisService {
 
     // 2. Pontos fortes reais (>= 85%)
     final strengths = <String>[
-      'Conformidade geral de ${audit.overallPercent.toStringAsFixed(0)}% (${audit.compliantCount} de ${audit.totalApplicableCount} itens aplicáveis conformes).',
+      'Conformidade geral de ${audit.overallPercent.toStringAsFixed(0)}% (${audit.compliantCount} de ${audit.totalApplicableCount} itens conformes).',
     ];
     for (final entry in catStats.where((e) => e.value >= 85)) {
       strengths.add(
@@ -153,11 +160,11 @@ class AiAnalysisService {
 
     final diagnosis = lowest.value < 85
         ? 'O principal ponto de atenção identificado nos dados é ${lowest.key.name} (${lowest.key.code}), com ${lowest.value.toStringAsFixed(0)}% de conformidade, seguido por ${secondLowest.key.name} (${secondLowest.value.toStringAsFixed(0)}%).'
-        : 'A área "${audit.area}" atingiu ${audit.overallPercent.toStringAsFixed(0)}% de conformidade geral, sem desvios críticos registrados.';
+        : 'A área "${audit.area}" atingiu ${audit.overallPercent.toStringAsFixed(0)}% de conformidade geral, com ${audit.senseTopics.length + audit.itemRecords.length} registro(s) mapeado(s).';
 
     final priorityOrder = lowest.value < 85
         ? 'Corrigir primeiro ${lowest.key.name} (${lowest.key.code}) e em seguida revisar ${secondLowest.key.name}.'
-        : 'Executar os registros planejados dentro do prazo e manter a disciplina atual.';
+        : 'Executar os tópicos e registros planejados dentro do prazo e manter a disciplina atual.';
 
     final nextDays = audit.overallPercent < 65
         ? 15
@@ -185,6 +192,13 @@ class AiAnalysisService {
       'mode': audit.mode.label,
       'overallPercent': audit.overallPercent.round(),
       'generalObservation': audit.generalObservation,
+      'senseTopics': audit.senseTopics
+          .map((t) => {
+                'categoryId': t.categoryId,
+                'title': t.title,
+                'actions': t.actions,
+              })
+          .toList(),
       'categories': audit.categories
           .map((c) => {
                 'name': '${c.code} - ${c.name}',
@@ -288,15 +302,32 @@ class AiAnalysisService {
     final tasks = <ActionTask>[];
     final now = DateTime.now();
 
-    // 1. Tarefas geradas dos tópicos e perguntas com desvio
+    // 1. Tópicos gerais dos sensos
+    for (var i = 0; i < audit.senseTopics.length; i++) {
+      final t = audit.senseTopics[i];
+      final act =
+          t.actions.isNotEmpty ? ' → ${t.actions.join(", ")}' : '';
+      tasks.add(
+        ActionTask(
+          id: '${audit.id}_st_$i',
+          auditId: audit.id,
+          area: audit.area,
+          title: '[${t.categoryId.toUpperCase()}] ${t.title}$act',
+          priority: 'Alta',
+          responsible: audit.auditor,
+          dueDate: now.add(const Duration(days: 5)),
+        ),
+      );
+    }
+
+    // 2. Tarefas geradas dos tópicos e perguntas com desvio
     for (var i = 0; i < audit.answers.length; i++) {
       final a = audit.answers[i];
       if (a.topics.isNotEmpty) {
         for (var j = 0; j < a.topics.length; j++) {
           final t = a.topics[j];
-          final actText = t.actions.isNotEmpty
-              ? ' → ${t.actions.join(", ")}'
-              : '';
+          final actText =
+              t.actions.isNotEmpty ? ' → ${t.actions.join(", ")}' : '';
           tasks.add(
             ActionTask(
               id: '${audit.id}_q_${i}_t_$j',
@@ -335,7 +366,7 @@ class AiAnalysisService {
       }
     }
 
-    // 2. Ações específicas dos registros por senso
+    // 3. Ações específicas dos registros por senso
     for (var i = 0; i < audit.itemRecords.length; i++) {
       final r = audit.itemRecords[i];
       final detail = r.execution.isNotEmpty ? ' (${r.execution})' : '';
@@ -352,7 +383,7 @@ class AiAnalysisService {
       );
     }
 
-    // 3. Recomendações gerais da IA
+    // 4. Recomendações gerais da IA
     int idx = 0;
     for (final rec in analysis.recommendations) {
       tasks.add(

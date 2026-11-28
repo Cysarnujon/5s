@@ -65,7 +65,6 @@ class _MainShellState extends State<MainShell> {
   String _apiKey = '';
   String _apiProvider = 'openai';
   bool _loading = true;
-  bool _inboxExpanded = true;
 
   @override
   void initState() {
@@ -118,16 +117,12 @@ class _MainShellState extends State<MainShell> {
     ];
     await _storage.saveInboxTopics(updated);
     if (mounted) {
-      setState(() {
-        _inboxTopics = updated;
-        _inboxExpanded = true;
-      });
+      setState(() => _inboxTopics = updated);
     }
   }
 
   Future<void> _removeInboxTopicsByIds(List<String> ids) async {
-    final updated =
-        _inboxTopics.where((t) => !ids.contains(t.id)).toList();
+    final updated = _inboxTopics.where((t) => !ids.contains(t.id)).toList();
     await _storage.saveInboxTopics(updated);
     if (mounted) setState(() => _inboxTopics = updated);
   }
@@ -136,12 +131,10 @@ class _MainShellState extends State<MainShell> {
     QuestionTopic topic,
     String area,
   ) async {
-    final actionsText = topic.actions.isEmpty
-        ? ''
-        : ' → ${topic.actions.join(", ")}';
-    final senseLabel = topic.categoryId.isEmpty
-        ? '5S'
-        : topic.categoryId.toUpperCase();
+    final actionsText =
+        topic.actions.isEmpty ? '' : ' → ${topic.actions.join(", ")}';
+    final senseLabel =
+        topic.categoryId.isEmpty ? '5S' : topic.categoryId.toUpperCase();
     final task = ActionTask(
       id: 'topic_${DateTime.now().microsecondsSinceEpoch}',
       auditId: 'topic',
@@ -208,6 +201,200 @@ class _MainShellState extends State<MainShell> {
         );
       }
     }
+  }
+
+  Future<void> _openInboxModal() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              16,
+              16,
+              MediaQuery.of(ctx).viewInsets.bottom + 16,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.inbox, color: AppColors.blue),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Caixa de Entrada de Tópicos (${_inboxTopics.length})',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _inboxCtrl,
+                        onSubmitted: (_) async {
+                          await _addInboxTopic();
+                          setSheet(() {});
+                        },
+                        decoration: InputDecoration(
+                          hintText: 'Anote algo rápido para direcionar depois...',
+                          isDense: true,
+                          filled: true,
+                          fillColor: AppColors.card,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      style: IconButton.styleFrom(
+                          backgroundColor: AppColors.blue),
+                      onPressed: () async {
+                        await _addInboxTopic();
+                        setSheet(() {});
+                      },
+                      icon: const Icon(Icons.add, color: Colors.white),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_inboxTopics.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(
+                      child: Text(
+                        'Sua caixa de entrada está vazia.',
+                        style: TextStyle(color: AppColors.textMuted),
+                      ),
+                    ),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: _inboxTopics.length,
+                      itemBuilder: (_, idx) {
+                        final t = _inboxTopics[idx];
+                        return Card(
+                          color: AppColors.card,
+                          child: ListTile(
+                            dense: true,
+                            title: Text(t.title,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600)),
+                            subtitle: Text(
+                              t.actions.isEmpty
+                                  ? 'Toque nos 3 pontinhos (⋮) para direcionar'
+                                  : 'Ações: ${t.actions.join(", ")}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: t.actions.isEmpty
+                                    ? AppColors.textMuted
+                                    : AppColors.green,
+                              ),
+                            ),
+                            trailing: PopupMenuButton<String>(
+                              icon: const Icon(Icons.more_vert, size: 20),
+                              color: AppColors.surface,
+                              onSelected: (choice) async {
+                                if (choice == 'actions') {
+                                  final catId = t.categoryId.isEmpty
+                                      ? SenseActionLibrary.detectSenseId(t.title)
+                                      : t.categoryId;
+                                  final updatedTopic =
+                                      await showTopicActionsSheet(
+                                    context: context,
+                                    categoryId: catId,
+                                    accentColor: AppColors.blue,
+                                    topic: t,
+                                  );
+                                  if (updatedTopic != null) {
+                                    final list = List<QuestionTopic>.from(
+                                        _inboxTopics);
+                                    list[idx] = updatedTopic;
+                                    await _storage.saveInboxTopics(list);
+                                    if (mounted) {
+                                      setState(() => _inboxTopics = list);
+                                    }
+                                    setSheet(() {});
+                                  }
+                                } else if (choice == 'what') {
+                                  Navigator.pop(ctx);
+                                  _openWhatCanIDo(initialSituation: t.title);
+                                } else if (choice == 'sense') {
+                                  Navigator.pop(ctx);
+                                  await _routeInboxTopicToSenseRegister(idx);
+                                } else if (choice == 'plan') {
+                                  await _sendTopicDirectlyToPlan(
+                                      t, 'Caixa de Entrada');
+                                  await _removeInboxTopicsByIds([t.id]);
+                                  setSheet(() {});
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                            'Tópico enviado para o Plano de Ação!'),
+                                        backgroundColor: AppColors.green,
+                                      ),
+                                    );
+                                  }
+                                } else if (choice == 'delete') {
+                                  await _removeInboxTopicsByIds([t.id]);
+                                  setSheet(() {});
+                                }
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(
+                                  value: 'actions',
+                                  child: Text('Escolher sugestões e ações'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'sense',
+                                  child: Text('Direcionar para um Senso 5S'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'what',
+                                  child: Text('Analisar em "O que posso fazer?"'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'plan',
+                                  child: Text('Enviar para Plano de Ação'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('Excluir'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _startNewAudit(AuditMode mode) async {
@@ -367,269 +554,101 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  Widget _buildInboxCard() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.blue.withValues(alpha: 0.5)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InkWell(
-            onTap: () => setState(() => _inboxExpanded = !_inboxExpanded),
-            child: Row(
-              children: [
-                const Icon(Icons.inbox, color: AppColors.blue, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Caixa de Entrada de Tópicos (${_inboxTopics.length})',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                ),
-                Icon(
-                  _inboxExpanded
-                      ? Icons.keyboard_arrow_up
-                      : Icons.keyboard_arrow_down,
-                  size: 20,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
+  Widget _buildHomePage() {
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _inboxCtrl,
-                  onSubmitted: (_) => _addInboxTopic(),
-                  decoration: InputDecoration(
-                    hintText: 'Anote algo rápido para direcionar depois...',
-                    isDense: true,
-                    filled: true,
-                    fillColor: AppColors.surface,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
+              const SizedBox(height: 12),
+              const Center(child: FiveSRingLogo(size: 76)),
+              const SizedBox(height: 12),
+              const Center(
+                child: Text(
+                  'Auditoria 5S',
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
                 ),
               ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                style: IconButton.styleFrom(backgroundColor: AppColors.blue),
-                onPressed: _addInboxTopic,
-                icon: const Icon(Icons.add, color: Colors.white),
+              const Center(
+                child: Text(
+                  'Avalie • Analise • Melhore',
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 14),
+                ),
+              ),
+              const SizedBox(height: 28),
+              const Text(
+                'Escolha o modo de uso:',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              _modeButton(
+                icon: Icons.person,
+                mode: AuditMode.pessoal,
+                onTap: () => _startNewAudit(AuditMode.pessoal),
+              ),
+              const SizedBox(height: 12),
+              _modeButton(
+                icon: Icons.work,
+                mode: AuditMode.profissional,
+                onTap: () => _startNewAudit(AuditMode.profissional),
+              ),
+              const SizedBox(height: 12),
+              _modeButton(
+                icon: Icons.tune,
+                mode: AuditMode.personalizado,
+                onTap: () => _startNewAudit(AuditMode.personalizado),
               ),
             ],
           ),
-          if (_inboxExpanded && _inboxTopics.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            ...List.generate(_inboxTopics.length, (idx) {
-              final t = _inboxTopics[idx];
-              return Container(
-                margin: const EdgeInsets.only(bottom: 6),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: ListTile(
-                  dense: true,
-                  title: Text(t.title,
-                      style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w600)),
-                  subtitle: Text(
-                    t.actions.isEmpty
-                        ? 'Sugestão: ${t.categoryId.toUpperCase()} • Toque em ⋮ para direcionar'
-                        : 'Ações: ${t.actions.join(", ")}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: t.actions.isEmpty
-                          ? AppColors.textMuted
-                          : AppColors.green,
+        ),
+        // Ícones no canto inferior esquerdo abaixo das opções de modo de uso
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.start,
+            children: [
+              InkWell(
+                onTap: _openInboxModal,
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Badge(
+                    isLabelVisible: _inboxTopics.isNotEmpty,
+                    label: Text('${_inboxTopics.length}'),
+                    child: const Icon(
+                      Icons.inbox,
+                      color: AppColors.blue,
+                      size: 26,
                     ),
                   ),
-                  trailing: PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert, size: 20),
-                    color: AppColors.surface,
-                    onSelected: (choice) async {
-                      if (choice == 'actions') {
-                        final catId = t.categoryId.isEmpty
-                            ? SenseActionLibrary.detectSenseId(t.title)
-                            : t.categoryId;
-                        final updatedTopic = await showTopicActionsSheet(
-                          context: context,
-                          categoryId: catId,
-                          accentColor: AppColors.blue,
-                          topic: t,
-                        );
-                        if (updatedTopic != null) {
-                          final list = List<QuestionTopic>.from(_inboxTopics);
-                          list[idx] = updatedTopic;
-                          await _storage.saveInboxTopics(list);
-                          if (mounted) setState(() => _inboxTopics = list);
-                        }
-                      } else if (choice == 'what') {
-                        _openWhatCanIDo(initialSituation: t.title);
-                      } else if (choice == 'sense') {
-                        await _routeInboxTopicToSenseRegister(idx);
-                      } else if (choice == 'plan') {
-                        await _sendTopicDirectlyToPlan(t, 'Caixa de Entrada');
-                        await _removeInboxTopicsByIds([t.id]);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                  'Tópico enviado para o Plano de Ação!'),
-                              backgroundColor: AppColors.green,
-                            ),
-                          );
-                        }
-                      } else if (choice == 'delete') {
-                        await _removeInboxTopicsByIds([t.id]);
-                      }
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'actions',
-                        child: Text('Escolher sugestões e ações'),
-                      ),
-                      PopupMenuItem(
-                        value: 'sense',
-                        child: Text('Direcionar para um Senso 5S'),
-                      ),
-                      PopupMenuItem(
-                        value: 'what',
-                        child: Text('Analisar em "O que posso fazer?"'),
-                      ),
-                      PopupMenuItem(
-                        value: 'plan',
-                        child: Text('Enviar para Plano de Ação'),
-                      ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Text('Excluir'),
-                      ),
-                    ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              InkWell(
+                onTap: () => _openWhatCanIDo(),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: const Icon(
+                    Icons.help_outline,
+                    color: AppColors.yellow,
+                    size: 26,
                   ),
                 ),
-              );
-            }),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHomePage() {
-    final overdueTasks = _tasks.where((t) => t.isOverdue).length;
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const SizedBox(height: 6),
-        const Center(child: FiveSRingLogo(size: 72)),
-        const SizedBox(height: 10),
-        const Center(
-          child: Text(
-            'Auditoria 5S',
-            style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
+              ),
+            ],
           ),
-        ),
-        const Center(
-          child: Text(
-            'Avalie • Analise • Melhore',
-            style: TextStyle(color: AppColors.textMuted, fontSize: 13),
-          ),
-        ),
-        const SizedBox(height: 18),
-        _buildInboxCard(),
-        const SizedBox(height: 14),
-        ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.card,
-            foregroundColor: AppColors.yellow,
-            padding: const EdgeInsets.symmetric(vertical: 13),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: const BorderSide(color: AppColors.yellow),
-            ),
-          ),
-          onPressed: () => _openWhatCanIDo(),
-          icon: const Icon(Icons.lightbulb),
-          label: const Text(
-            'O que posso fazer? (Ajuda Inteligente)',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ),
-        const SizedBox(height: 18),
-        const Text(
-          'Escolha o modo de uso:',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 12),
-        _modeButton(
-          icon: Icons.person,
-          mode: AuditMode.pessoal,
-          onTap: () => _startNewAudit(AuditMode.pessoal),
-        ),
-        const SizedBox(height: 12),
-        _modeButton(
-          icon: Icons.work,
-          mode: AuditMode.profissional,
-          onTap: () => _startNewAudit(AuditMode.profissional),
-        ),
-        const SizedBox(height: 12),
-        _modeButton(
-          icon: Icons.tune,
-          mode: AuditMode.personalizado,
-          onTap: () => _startNewAudit(AuditMode.personalizado),
-        ),
-        const SizedBox(height: 22),
-        if (overdueTasks > 0)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.red.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.red.withValues(alpha: 0.5)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.warning_amber, color: AppColors.red),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Você tem $overdueTasks ação(ões) atrasada(s) no Plano de Ação.',
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        _menuTile(
-          icon: Icons.bar_chart,
-          title: 'Meus Relatórios e Indicadores',
-          onTap: () => setState(() => _tabIndex = 2),
-        ),
-        _menuTile(
-          icon: Icons.checklist,
-          title: 'Planos de Ação (${_tasks.length})',
-          onTap: _openActionPlans,
-        ),
-        _menuTile(
-          icon: Icons.smart_toy,
-          title: 'Consultor 5S (Assistente IA)',
-          onTap: _openConsultant,
-        ),
-        _menuTile(
-          icon: Icons.settings,
-          title: 'Configurações',
-          onTap: _openSettings,
         ),
       ],
     );

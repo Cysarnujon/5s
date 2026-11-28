@@ -11,6 +11,9 @@ class NewAuditScreen extends StatefulWidget {
   final String auditorName;
   final String? initialArea;
   final String? initialDescription;
+  final List<QuestionTopic> inboxTopics;
+  final Future<void> Function(List<String>)? onConsumeInboxTopics;
+  final Future<void> Function(QuestionTopic, String area)? onSendTopicToPlan;
 
   const NewAuditScreen({
     super.key,
@@ -20,6 +23,9 @@ class NewAuditScreen extends StatefulWidget {
     required this.auditorName,
     this.initialArea,
     this.initialDescription,
+    this.inboxTopics = const [],
+    this.onConsumeInboxTopics,
+    this.onSendTopicToPlan,
   });
 
   @override
@@ -31,7 +37,9 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
   late TextEditingController _areaCtrl;
   late TextEditingController _obsCtrl;
   late Map<String, QuestionScore> _answers;
+  final List<QuestionTopic> _senseTopics = [];
   final List<SenseItemRecord> _itemRecords = [];
+  late List<QuestionTopic> _availableInbox;
   int _tab = 0; // 0 = Geral, 1 = Detalhes
 
   @override
@@ -44,6 +52,7 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
           : _template.areaDefault,
     );
     _obsCtrl = TextEditingController(text: widget.initialDescription ?? '');
+    _availableInbox = List.from(widget.inboxTopics);
     _initAnswers();
   }
 
@@ -89,6 +98,8 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
     for (final q in cat.questions) {
       initialCatAnswers[q.id] = _answers[q.id]!;
     }
+    final initialCatTopics =
+        _senseTopics.where((t) => t.categoryId == cat.id).toList();
     final initialCatItems =
         _itemRecords.where((r) => r.categoryId == cat.id).toList();
 
@@ -98,15 +109,29 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
         builder: (_) => SensePageScreen(
           category: cat,
           initialAnswers: initialCatAnswers,
+          initialSenseTopics: initialCatTopics,
           initialItems: initialCatItems,
+          inboxTopics: _availableInbox,
           defaultResponsible: widget.auditorName,
+          onSendTopicToPlan: widget.onSendTopicToPlan == null
+              ? null
+              : (t) => widget.onSendTopicToPlan!(t, _areaCtrl.text.trim()),
         ),
       ),
     );
 
     if (result != null && mounted) {
+      if (result.consumedInboxIds.isNotEmpty) {
+        _availableInbox
+            .removeWhere((t) => result.consumedInboxIds.contains(t.id));
+        if (widget.onConsumeInboxTopics != null) {
+          await widget.onConsumeInboxTopics!(result.consumedInboxIds);
+        }
+      }
       setState(() {
         _answers.addAll(result.answers);
+        _senseTopics.removeWhere((t) => t.categoryId == cat.id);
+        _senseTopics.addAll(result.senseTopics);
         _itemRecords.removeWhere((r) => r.categoryId == cat.id);
         _itemRecords.addAll(result.items);
       });
@@ -126,6 +151,7 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
       createdAt: DateTime.now(),
       categories: _template.categories,
       answers: _answers.values.toList(),
+      senseTopics: List.from(_senseTopics),
       itemRecords: List.from(_itemRecords),
       generalObservation: _obsCtrl.text.trim(),
     );
@@ -192,6 +218,7 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
                     _template =
                         widget.templates.firstWhere((t) => t.id == id);
                     _initAnswers();
+                    _senseTopics.clear();
                     _itemRecords.clear();
                   });
                 },
@@ -228,11 +255,15 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
                 cat.questions.map((q) => _answers[q.id]!).toList();
             final deviations =
                 catAnswers.where((a) => a.compliance.needsAction).length;
+            final catTopicsCount =
+                _senseTopics.where((t) => t.categoryId == cat.id).length +
+                    catAnswers.fold<int>(0, (s, a) => s + a.topics.length);
             final catItemsCount =
                 _itemRecords.where((r) => r.categoryId == cat.id).length;
 
             final subtitleExtra = <String>[
               '${cat.questions.length} perguntas',
+              if (catTopicsCount > 0) '$catTopicsCount tópico(s)',
               if (deviations > 0) '$deviations desvio(s)',
               if (catItemsCount > 0) '$catItemsCount registro(s)',
             ].join(' • ');
@@ -397,15 +428,30 @@ class AuditResultScreen extends StatelessWidget {
                     '${audit.attentionCount}'),
                 _summaryRow(Icons.cancel, AppColors.red, 'Não Conformes',
                     '${audit.nonCompliantCount}'),
-                if (audit.notApplicableCount > 0)
-                  _summaryRow(Icons.remove_circle_outline, AppColors.textMuted,
-                      'Não Aplicáveis (desconsideradas)',
-                      '${audit.notApplicableCount}'),
-                _summaryRow(Icons.list_alt, AppColors.blue, 'Total Aplicável',
+                _summaryRow(Icons.list_alt, AppColors.blue, 'Total Avaliado',
                     '${audit.totalApplicableCount}'),
               ],
             ),
           ),
+          if (audit.senseTopics.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            const Text('Tópicos Registrados por Senso',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            ...audit.senseTopics.map(
+              (t) => Card(
+                color: AppColors.card,
+                child: ListTile(
+                  title: Text(t.title),
+                  subtitle: Text(
+                    t.actions.isEmpty
+                        ? 'Sem ações definidas'
+                        : 'Ações: ${t.actions.join(", ")}',
+                  ),
+                ),
+              ),
+            ),
+          ],
           if (audit.itemRecords.isNotEmpty) ...[
             const SizedBox(height: 18),
             const Text('Registros e Decisões por Senso',

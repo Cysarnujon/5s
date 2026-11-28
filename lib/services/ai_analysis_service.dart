@@ -34,18 +34,29 @@ class AiAnalysisService {
       if (!ans.compliance.isApplicable) continue;
       if (ans.compliance.needsAction ||
           ans.hasRecordedProblem ||
-          ans.problemDescription.trim().isNotEmpty) {
-        final prob = ans.problemDescription.trim().isNotEmpty
-            ? ' | Problema: "${ans.problemDescription.trim()}"'
-            : '';
-        final act = ans.chosenAction.trim().isNotEmpty
-            ? ' | Ação: ${ans.chosenAction.trim()}'
-            : '';
-        final obs = ans.observation.trim().isNotEmpty
-            ? ' | Obs: "${ans.observation.trim()}"'
-            : '';
-        recordedProblems.add(
-            '[${ans.compliance.label}] "${ans.questionText}"$prob$act$obs');
+          ans.problemDescription.trim().isNotEmpty ||
+          ans.topics.isNotEmpty) {
+        if (ans.topics.isNotEmpty) {
+          for (final t in ans.topics) {
+            final act = t.actions.isEmpty
+                ? 'sem ação escolhida'
+                : t.actions.join(', ');
+            recordedProblems.add(
+                '[${ans.compliance.label}] Tópico: "${t.title}" → Ações: $act (em "${ans.questionText}")');
+          }
+        } else {
+          final prob = ans.problemDescription.trim().isNotEmpty
+              ? ' | Problema: "${ans.problemDescription.trim()}"'
+              : '';
+          final act = ans.chosenAction.trim().isNotEmpty
+              ? ' | Ação: ${ans.chosenAction.trim()}'
+              : '';
+          final obs = ans.observation.trim().isNotEmpty
+              ? ' | Obs: "${ans.observation.trim()}"'
+              : '';
+          recordedProblems.add(
+              '[${ans.compliance.label}] "${ans.questionText}"$prob$act$obs');
+        }
       }
     }
 
@@ -185,6 +196,9 @@ class AiAnalysisService {
           .map((a) => {
                 'question': a.questionText,
                 'compliance': a.compliance.label,
+                'topics': a.topics
+                    .map((t) => {'title': t.title, 'actions': t.actions})
+                    .toList(),
                 'problemDescription': a.problemDescription,
                 'chosenAction': a.chosenAction,
                 'observation': a.observation,
@@ -203,7 +217,7 @@ class AiAnalysisService {
 
     const systemInstruction =
         'Você é um especialista em Auditoria 5S e Qualidade. '
-        'REGRA CRÍTICA: Separe estritamente "recordedProblems" (apenas problemas, desvios e itens literalmente presentes no JSON) '
+        'REGRA CRÍTICA: Separe estritamente "recordedProblems" (apenas problemas, desvios, tópicos e itens literalmente presentes no JSON) '
         'de "possibleCauses" (hipóteses plausíveis que NÃO foram confirmadas nos dados). Analise padrões entre os registros sem inventar fatos. '
         'Responda APENAS JSON válido com as chaves: '
         'diagnosis (string), recordedProblems (string[]), possibleCauses (string[]), '
@@ -274,30 +288,51 @@ class AiAnalysisService {
     final tasks = <ActionTask>[];
     final now = DateTime.now();
 
-    // 1. Tarefas geradas automaticamente das perguntas Parcial / Não conforme
+    // 1. Tarefas geradas dos tópicos e perguntas com desvio
     for (var i = 0; i < audit.answers.length; i++) {
       final a = audit.answers[i];
-      if (!a.compliance.needsAction) continue;
-      final desc = a.chosenAction.trim().isNotEmpty
-          ? a.chosenAction.trim()
-          : (a.problemDescription.trim().isNotEmpty
-              ? 'Corrigir: ${a.problemDescription.trim()}'
-              : 'Corrigir item: ${a.questionText}');
-      tasks.add(
-        ActionTask(
-          id: '${audit.id}_q_$i',
-          auditId: audit.id,
-          area: audit.area,
-          title: '[${a.compliance.label}] $desc',
-          priority:
-              a.compliance == AnswerCompliance.naoConforme ? 'Alta' : 'Média',
-          responsible: a.responsible.trim().isNotEmpty
-              ? a.responsible.trim()
-              : audit.auditor,
-          dueDate: a.dueDate ?? now.add(const Duration(days: 5)),
-          status: a.actionStatus,
-        ),
-      );
+      if (a.topics.isNotEmpty) {
+        for (var j = 0; j < a.topics.length; j++) {
+          final t = a.topics[j];
+          final actText = t.actions.isNotEmpty
+              ? ' → ${t.actions.join(", ")}'
+              : '';
+          tasks.add(
+            ActionTask(
+              id: '${audit.id}_q_${i}_t_$j',
+              auditId: audit.id,
+              area: audit.area,
+              title: '[${a.compliance.label}] ${t.title}$actText',
+              priority:
+                  a.compliance == AnswerCompliance.naoConforme ? 'Alta' : 'Média',
+              responsible: a.responsible.trim().isNotEmpty
+                  ? a.responsible.trim()
+                  : audit.auditor,
+              dueDate: a.dueDate ?? now.add(const Duration(days: 5)),
+              status: a.actionStatus,
+            ),
+          );
+        }
+      } else if (a.compliance.needsAction) {
+        final desc = a.chosenAction.trim().isNotEmpty
+            ? a.chosenAction.trim()
+            : 'Corrigir item: ${a.questionText}';
+        tasks.add(
+          ActionTask(
+            id: '${audit.id}_q_$i',
+            auditId: audit.id,
+            area: audit.area,
+            title: '[${a.compliance.label}] $desc',
+            priority:
+                a.compliance == AnswerCompliance.naoConforme ? 'Alta' : 'Média',
+            responsible: a.responsible.trim().isNotEmpty
+                ? a.responsible.trim()
+                : audit.auditor,
+            dueDate: a.dueDate ?? now.add(const Duration(days: 5)),
+            status: a.actionStatus,
+          ),
+        );
+      }
     }
 
     // 2. Ações específicas dos registros por senso

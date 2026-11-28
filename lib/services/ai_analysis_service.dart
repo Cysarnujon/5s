@@ -28,7 +28,7 @@ class AiAnalysisService {
     final lowest = catStats.first;
     final secondLowest = catStats.length > 1 ? catStats[1] : catStats.first;
 
-    // 1. Problemas REALMENTE registrados nos dados (sem invenção)
+    // 1. Problemas REALMENTE registrados nos dados (perguntas + itens registrados)
     final recordedProblems = <String>[];
     for (final ans in audit.answers) {
       if (ans.hasRecordedProblem ||
@@ -43,6 +43,15 @@ class AiAnalysisService {
         }
       }
     }
+
+    for (final item in audit.itemRecords) {
+      final actions = item.allChosenActions.isEmpty
+          ? 'sem ação selecionada'
+          : item.allChosenActions.join(', ');
+      recordedProblems.add(
+          '[${item.senseName}] Item registrado: "${item.itemIdentified}" → Ações: $actions');
+    }
+
     if (audit.generalObservation.trim().isNotEmpty) {
       recordedProblems.add(
           'Observação geral registrada: "${audit.generalObservation.trim()}"');
@@ -101,6 +110,27 @@ class AiAnalysisService {
       }
     }
 
+    // 4. Análise de padrões sobre todos os registros de itens
+    if (audit.itemRecords.isNotEmpty) {
+      final countBySense = <String, int>{};
+      for (final r in audit.itemRecords) {
+        countBySense[r.senseName] = (countBySense[r.senseName] ?? 0) + 1;
+      }
+      final topSense = countBySense.entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+      if (topSense.first.value >= 2) {
+        recommendations.insert(
+          0,
+          'Padrão detectado nos registros: ${topSense.first.value} situações concentradas em ${topSense.first.key}. Padronize uma rotina específica para eliminar a recorrência.',
+        );
+      } else {
+        recommendations.insert(
+          0,
+          'Executar os ${audit.itemRecords.length} registro(s) de itens com foco nos prazos definidos na Etapa 2.',
+        );
+      }
+    }
+
     if (recommendations.isEmpty) {
       recommendations.add(
           'Manter a rotina atual de auditorias e compartilhar boas práticas com outras áreas.');
@@ -108,11 +138,11 @@ class AiAnalysisService {
 
     final diagnosis = lowest.value < 85
         ? 'O principal ponto de atenção identificado nos dados é ${lowest.key.name} (${lowest.key.code}), com ${lowest.value.toStringAsFixed(0)}% de conformidade, seguido por ${secondLowest.key.name} (${secondLowest.value.toStringAsFixed(0)}%).'
-        : 'A área "${audit.area}" atingiu ${audit.overallPercent.toStringAsFixed(0)}% de conformidade geral, sem desvios críticos registrados.';
+        : 'A área "${audit.area}" atingiu ${audit.overallPercent.toStringAsFixed(0)}% de conformidade geral, com ${audit.itemRecords.length} registro(s) específico(s) mapeado(s).';
 
     final priorityOrder = lowest.value < 85
         ? 'Corrigir primeiro ${lowest.key.name} (${lowest.key.code}) e em seguida revisar ${secondLowest.key.name}.'
-        : 'Manter a disciplina atual e acompanhar preventivamente.';
+        : 'Executar os registros planejados dentro do prazo e manter a disciplina atual.';
 
     final nextDays = audit.overallPercent < 65
         ? 15
@@ -154,12 +184,21 @@ class AiAnalysisService {
                 'observation': a.observation,
               })
           .toList(),
+      'itemRecords': audit.itemRecords
+          .map((r) => {
+                'sense': r.senseName,
+                'itemIdentified': r.itemIdentified,
+                'selectedActions': r.allChosenActions,
+                'decision': r.decision,
+                'execution': r.execution,
+              })
+          .toList(),
     };
 
     const systemInstruction =
         'Você é um especialista em Auditoria 5S e Qualidade. '
-        'REGRA CRÍTICA: Separe estritamente "recordedProblems" (apenas problemas e observações literalmente presentes no JSON) '
-        'de "possibleCauses" (hipóteses plausíveis que NÃO foram confirmadas nos dados). Não invente fatos. '
+        'REGRA CRÍTICA: Separe estritamente "recordedProblems" (apenas problemas, itens e observações literalmente presentes no JSON) '
+        'de "possibleCauses" (hipóteses plausíveis que NÃO foram confirmadas nos dados). Analise padrões entre os itemRecords sem inventar fatos. '
         'Responda APENAS JSON válido com as chaves: '
         'diagnosis (string), recordedProblems (string[]), possibleCauses (string[]), '
         'strengths (string[]), recommendations (string[]), priorityOrder (string), nextAuditDays (int).';
@@ -229,6 +268,26 @@ class AiAnalysisService {
     final tasks = <ActionTask>[];
     final now = DateTime.now();
 
+    // 1. Ações específicas dos itens registrados (O que fazer -> Como -> Prazo)
+    for (var i = 0; i < audit.itemRecords.length; i++) {
+      final r = audit.itemRecords[i];
+      final detail = r.execution.isNotEmpty
+          ? ' (${r.execution})'
+          : '';
+      tasks.add(
+        ActionTask(
+          id: '${audit.id}_item_$i',
+          auditId: audit.id,
+          area: audit.area,
+          title: '[${r.senseName}] ${r.itemIdentified}: ${r.decision}$detail',
+          priority: 'Alta',
+          responsible: audit.auditor,
+          dueDate: r.deadlineDate,
+        ),
+      );
+    }
+
+    // 2. Recomendações gerais dos sensos
     final catPercents = audit.categories
         .map((c) => MapEntry(c, audit.categoryPercent(c.id)))
         .toList()

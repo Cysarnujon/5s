@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'data/area_hierarchy_data.dart';
+import 'data/sense_action_library.dart';
 import 'models/audit_models.dart';
 import 'screens/area_selection_screen.dart';
 import 'screens/audit_screens.dart';
 import 'screens/extra_screens.dart';
 import 'screens/item_action_screens.dart';
+import 'screens/sense_page_screen.dart';
 import 'services/ai_analysis_service.dart';
 import 'services/export_service.dart';
 import 'services/storage_service.dart';
@@ -50,6 +52,7 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   final _storage = StorageService();
+  final _inboxCtrl = TextEditingController();
   int _tabIndex = 0;
 
   List<AuditRecord> _audits = [];
@@ -57,15 +60,23 @@ class _MainShellState extends State<MainShell> {
   List<ActionTask> _tasks = [];
   List<AuditReminder> _reminders = [];
   List<OrgCategory> _customCategories = [];
+  List<QuestionTopic> _inboxTopics = [];
   String _auditorName = 'Auditor 5S';
   String _apiKey = '';
   String _apiProvider = 'openai';
   bool _loading = true;
+  bool _inboxExpanded = true;
 
   @override
   void initState() {
     super.initState();
     _loadAll();
+  }
+
+  @override
+  void dispose() {
+    _inboxCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadAll() async {
@@ -74,6 +85,7 @@ class _MainShellState extends State<MainShell> {
     final tasks = await _storage.loadTasks();
     final reminders = await _storage.loadReminders();
     final customCats = await _storage.loadCustomCategories();
+    final inbox = await _storage.loadInboxTopics();
     final settings = await _storage.loadSettings();
 
     if (!mounted) return;
@@ -83,6 +95,7 @@ class _MainShellState extends State<MainShell> {
       _tasks = tasks;
       _reminders = reminders;
       _customCategories = customCats;
+      _inboxTopics = inbox;
       _auditorName = settings['auditorName'] ?? 'Auditor 5S';
       _apiKey = settings['apiKey'] ?? '';
       _apiProvider = settings['apiProvider'] ?? 'openai';
@@ -90,8 +103,114 @@ class _MainShellState extends State<MainShell> {
     });
   }
 
+  Future<void> _addInboxTopic() async {
+    final text = _inboxCtrl.text.trim();
+    if (text.isEmpty) return;
+    _inboxCtrl.clear();
+    final detected = SenseActionLibrary.detectSenseId(text);
+    final updated = [
+      QuestionTopic(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        title: text,
+        categoryId: detected,
+      ),
+      ..._inboxTopics,
+    ];
+    await _storage.saveInboxTopics(updated);
+    if (mounted) {
+      setState(() {
+        _inboxTopics = updated;
+        _inboxExpanded = true;
+      });
+    }
+  }
+
+  Future<void> _removeInboxTopicsByIds(List<String> ids) async {
+    final updated =
+        _inboxTopics.where((t) => !ids.contains(t.id)).toList();
+    await _storage.saveInboxTopics(updated);
+    if (mounted) setState(() => _inboxTopics = updated);
+  }
+
+  Future<void> _sendTopicDirectlyToPlan(
+    QuestionTopic topic,
+    String area,
+  ) async {
+    final actionsText = topic.actions.isEmpty
+        ? ''
+        : ' → ${topic.actions.join(", ")}';
+    final senseLabel = topic.categoryId.isEmpty
+        ? '5S'
+        : topic.categoryId.toUpperCase();
+    final task = ActionTask(
+      id: 'topic_${DateTime.now().microsecondsSinceEpoch}',
+      auditId: 'topic',
+      area: area.isEmpty ? 'Caixa de Entrada' : area,
+      title: '[$senseLabel] ${topic.title}$actionsText',
+      priority: 'Alta',
+      responsible: _auditorName,
+      dueDate: DateTime.now().add(const Duration(days: 5)),
+    );
+    final updated = [task, ..._tasks];
+    await _storage.saveTasks(updated);
+    if (mounted) setState(() => _tasks = updated);
+  }
+
+  Future<void> _routeInboxTopicToSenseRegister(int index) async {
+    final topic = _inboxTopics[index];
+    final cats = defaultFiveSCategories(isPersonal: false);
+    final pickedCat = await showDialog<CategoryCriteria>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Direcionar para qual Senso?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: cats
+              .map(
+                (c) => ListTile(
+                  leading: CircleAvatar(
+                    radius: 14,
+                    backgroundColor: c.color,
+                    child: Text(c.code.substring(0, 2).toUpperCase(),
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 10)),
+                  ),
+                  title: Text('${c.code} – ${c.name}'),
+                  onTap: () => Navigator.pop(ctx, c),
+                ),
+              )
+              .toList(),
+        ),
+      ),
+    );
+    if (pickedCat == null || !mounted) return;
+
+    final saved = await Navigator.push<SenseItemRecord>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SenseItemRegisterScreen(
+          category: pickedCat,
+          prefillSituation: topic.title,
+        ),
+      ),
+    );
+
+    if (saved != null) {
+      await _addSingleItemAction(saved);
+      await _removeInboxTopicsByIds([topic.id]);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Tópico direcionado para o Plano de Ação!'),
+            backgroundColor: AppColors.green,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _startNewAudit(AuditMode mode) async {
-    // 1. Abre primeiro a tela hierárquica de Categorias -> Áreas -> Ambientes -> Local
     final selection = await Navigator.push<AreaSelectionResult>(
       context,
       MaterialPageRoute(
@@ -123,7 +242,6 @@ class _MainShellState extends State<MainShell> {
     final selectedTemplate =
         matching.isNotEmpty ? matching.first : _templates.first;
 
-    // 2. Abre a Nova Auditoria já preenchida com o ambiente e responsável escolhidos
     final result = await Navigator.push<AuditRecord>(
       context,
       MaterialPageRoute(
@@ -136,6 +254,9 @@ class _MainShellState extends State<MainShell> {
               : _auditorName,
           initialArea: selection.formattedAreaTitle,
           initialDescription: selection.description,
+          inboxTopics: _inboxTopics,
+          onConsumeInboxTopics: _removeInboxTopicsByIds,
+          onSendTopicToPlan: _sendTopicDirectlyToPlan,
         ),
       ),
     );
@@ -246,45 +367,205 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
+  Widget _buildInboxCard() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.blue.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _inboxExpanded = !_inboxExpanded),
+            child: Row(
+              children: [
+                const Icon(Icons.inbox, color: AppColors.blue, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Caixa de Entrada de Tópicos (${_inboxTopics.length})',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                ),
+                Icon(
+                  _inboxExpanded
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  size: 20,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _inboxCtrl,
+                  onSubmitted: (_) => _addInboxTopic(),
+                  decoration: InputDecoration(
+                    hintText: 'Anote algo rápido para direcionar depois...',
+                    isDense: true,
+                    filled: true,
+                    fillColor: AppColors.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                style: IconButton.styleFrom(backgroundColor: AppColors.blue),
+                onPressed: _addInboxTopic,
+                icon: const Icon(Icons.add, color: Colors.white),
+              ),
+            ],
+          ),
+          if (_inboxExpanded && _inboxTopics.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            ...List.generate(_inboxTopics.length, (idx) {
+              final t = _inboxTopics[idx];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: ListTile(
+                  dense: true,
+                  title: Text(t.title,
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    t.actions.isEmpty
+                        ? 'Sugestão: ${t.categoryId.toUpperCase()} • Toque em ⋮ para direcionar'
+                        : 'Ações: ${t.actions.join(", ")}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: t.actions.isEmpty
+                          ? AppColors.textMuted
+                          : AppColors.green,
+                    ),
+                  ),
+                  trailing: PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_vert, size: 20),
+                    color: AppColors.surface,
+                    onSelected: (choice) async {
+                      if (choice == 'actions') {
+                        final catId = t.categoryId.isEmpty
+                            ? SenseActionLibrary.detectSenseId(t.title)
+                            : t.categoryId;
+                        final updatedTopic = await showTopicActionsSheet(
+                          context: context,
+                          categoryId: catId,
+                          accentColor: AppColors.blue,
+                          topic: t,
+                        );
+                        if (updatedTopic != null) {
+                          final list = List<QuestionTopic>.from(_inboxTopics);
+                          list[idx] = updatedTopic;
+                          await _storage.saveInboxTopics(list);
+                          if (mounted) setState(() => _inboxTopics = list);
+                        }
+                      } else if (choice == 'what') {
+                        _openWhatCanIDo(initialSituation: t.title);
+                      } else if (choice == 'sense') {
+                        await _routeInboxTopicToSenseRegister(idx);
+                      } else if (choice == 'plan') {
+                        await _sendTopicDirectlyToPlan(t, 'Caixa de Entrada');
+                        await _removeInboxTopicsByIds([t.id]);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                  'Tópico enviado para o Plano de Ação!'),
+                              backgroundColor: AppColors.green,
+                            ),
+                          );
+                        }
+                      } else if (choice == 'delete') {
+                        await _removeInboxTopicsByIds([t.id]);
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'actions',
+                        child: Text('Escolher sugestões e ações'),
+                      ),
+                      PopupMenuItem(
+                        value: 'sense',
+                        child: Text('Direcionar para um Senso 5S'),
+                      ),
+                      PopupMenuItem(
+                        value: 'what',
+                        child: Text('Analisar em "O que posso fazer?"'),
+                      ),
+                      PopupMenuItem(
+                        value: 'plan',
+                        child: Text('Enviar para Plano de Ação'),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Excluir'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildHomePage() {
     final overdueTasks = _tasks.where((t) => t.isOverdue).length;
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        const SizedBox(height: 8),
-        const Center(child: FiveSRingLogo(size: 76)),
-        const SizedBox(height: 12),
+        const SizedBox(height: 6),
+        const Center(child: FiveSRingLogo(size: 72)),
+        const SizedBox(height: 10),
         const Center(
           child: Text(
             'Auditoria 5S',
-            style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
           ),
         ),
         const Center(
           child: Text(
             'Avalie • Analise • Melhore',
-            style: TextStyle(color: AppColors.textMuted, fontSize: 14),
+            style: TextStyle(color: AppColors.textMuted, fontSize: 13),
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
+        _buildInboxCard(),
+        const SizedBox(height: 14),
         ElevatedButton.icon(
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.card,
             foregroundColor: AppColors.yellow,
-            padding: const EdgeInsets.symmetric(vertical: 14),
+            padding: const EdgeInsets.symmetric(vertical: 13),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
               side: const BorderSide(color: AppColors.yellow),
             ),
           ),
-          onPressed: _openWhatCanIDo,
+          onPressed: () => _openWhatCanIDo(),
           icon: const Icon(Icons.lightbulb),
           label: const Text(
             'O que posso fazer? (Ajuda Inteligente)',
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
         const Text(
           'Escolha o modo de uso:',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
@@ -620,7 +901,7 @@ class _MainShellState extends State<MainShell> {
         _menuTile(
           icon: Icons.lightbulb,
           title: 'O que posso fazer? (IA)',
-          onTap: _openWhatCanIDo,
+          onTap: () => _openWhatCanIDo(),
         ),
         _menuTile(
           icon: Icons.checklist_rtl,
@@ -651,12 +932,13 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  void _openWhatCanIDo() {
+  void _openWhatCanIDo({String? initialSituation}) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => WhatCanIDoScreen(
           onCreateAction: _addSingleItemAction,
+          initialSituation: initialSituation,
         ),
       ),
     );

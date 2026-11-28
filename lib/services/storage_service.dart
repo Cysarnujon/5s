@@ -9,6 +9,7 @@ class StorageService {
   static const _keyTasks = 'auditoria5s_tasks_v1';
   static const _keyReminders = 'auditoria5s_reminders_v1';
   static const _keyCustomCategories = 'auditoria5s_custom_categories_v1';
+  static const _keyInboxTopics = 'auditoria5s_inbox_topics_v1';
   static const _keyAuditorName = 'auditoria5s_auditor_name';
   static const _keyApiKey = 'auditoria5s_ai_api_key';
   static const _keyApiProvider = 'auditoria5s_ai_provider';
@@ -94,6 +95,24 @@ class StorageService {
     await prefs.setString(
       _keyCustomCategories,
       jsonEncode(categories.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<List<QuestionTopic>> loadInboxTopics() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyInboxTopics);
+    if (raw == null) return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => QuestionTopic.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> saveInboxTopics(List<QuestionTopic> topics) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _keyInboxTopics,
+      jsonEncode(topics.map((e) => e.toJson()).toList()),
     );
   }
 

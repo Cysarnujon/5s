@@ -37,6 +37,54 @@ extension AuditModeExt on AuditMode {
   }
 }
 
+enum AnswerCompliance { conforme, parcial, naoConforme, naoAplicavel }
+
+extension AnswerComplianceExt on AnswerCompliance {
+  String get label {
+    switch (this) {
+      case AnswerCompliance.conforme:
+        return 'Conforme';
+      case AnswerCompliance.parcial:
+        return 'Parcial';
+      case AnswerCompliance.naoConforme:
+        return 'Não conforme';
+      case AnswerCompliance.naoAplicavel:
+        return 'Não aplicável';
+    }
+  }
+
+  Color get color {
+    switch (this) {
+      case AnswerCompliance.conforme:
+        return const Color(0xFF1DB954);
+      case AnswerCompliance.parcial:
+        return const Color(0xFFFBC02D);
+      case AnswerCompliance.naoConforme:
+        return const Color(0xFFE53935);
+      case AnswerCompliance.naoAplicavel:
+        return const Color(0xFF64748B);
+    }
+  }
+
+  int get numericScore {
+    switch (this) {
+      case AnswerCompliance.conforme:
+        return 5;
+      case AnswerCompliance.parcial:
+        return 3;
+      case AnswerCompliance.naoConforme:
+        return 0;
+      case AnswerCompliance.naoAplicavel:
+        return 0;
+    }
+  }
+
+  bool get isApplicable => this != AnswerCompliance.naoAplicavel;
+  bool get needsAction =>
+      this == AnswerCompliance.parcial ||
+      this == AnswerCompliance.naoConforme;
+}
+
 class AuditQuestion {
   final String id;
   final String text;
@@ -147,13 +195,33 @@ class AuditTemplate {
       );
 }
 
+enum TaskStatus { pendente, emAndamento, concluida }
+
+extension TaskStatusExt on TaskStatus {
+  String get label {
+    switch (this) {
+      case TaskStatus.pendente:
+        return 'Pendente';
+      case TaskStatus.emAndamento:
+        return 'Em andamento';
+      case TaskStatus.concluida:
+        return 'Concluído';
+    }
+  }
+}
+
 class QuestionScore {
   final String questionId;
   final String categoryId;
   final String questionText;
-  final int score;
+  final AnswerCompliance compliance;
   final double weight;
   final String observation;
+  final String problemDescription;
+  final String chosenAction;
+  final String responsible;
+  final DateTime? dueDate;
+  final TaskStatus actionStatus;
   final bool hasRecordedProblem;
   final String? photoPath;
 
@@ -161,16 +229,28 @@ class QuestionScore {
     required this.questionId,
     required this.categoryId,
     required this.questionText,
-    required this.score,
+    this.compliance = AnswerCompliance.conforme,
     this.weight = 1.0,
     this.observation = '',
+    this.problemDescription = '',
+    this.chosenAction = '',
+    this.responsible = '',
+    this.dueDate,
+    this.actionStatus = TaskStatus.pendente,
     this.hasRecordedProblem = false,
     this.photoPath,
   });
 
+  int get score => compliance.numericScore;
+
   QuestionScore copyWith({
-    int? score,
+    AnswerCompliance? compliance,
     String? observation,
+    String? problemDescription,
+    String? chosenAction,
+    String? responsible,
+    DateTime? dueDate,
+    TaskStatus? actionStatus,
     bool? hasRecordedProblem,
     String? photoPath,
   }) {
@@ -178,9 +258,14 @@ class QuestionScore {
       questionId: questionId,
       categoryId: categoryId,
       questionText: questionText,
-      score: score ?? this.score,
+      compliance: compliance ?? this.compliance,
       weight: weight,
       observation: observation ?? this.observation,
+      problemDescription: problemDescription ?? this.problemDescription,
+      chosenAction: chosenAction ?? this.chosenAction,
+      responsible: responsible ?? this.responsible,
+      dueDate: dueDate ?? this.dueDate,
+      actionStatus: actionStatus ?? this.actionStatus,
       hasRecordedProblem: hasRecordedProblem ?? this.hasRecordedProblem,
       photoPath: photoPath ?? this.photoPath,
     );
@@ -190,23 +275,58 @@ class QuestionScore {
         'questionId': questionId,
         'categoryId': categoryId,
         'questionText': questionText,
+        'compliance': compliance.name,
         'score': score,
         'weight': weight,
         'observation': observation,
+        'problemDescription': problemDescription,
+        'chosenAction': chosenAction,
+        'responsible': responsible,
+        'dueDate': dueDate?.toIso8601String(),
+        'actionStatus': actionStatus.name,
         'hasRecordedProblem': hasRecordedProblem,
         'photoPath': photoPath,
       };
 
-  factory QuestionScore.fromJson(Map<String, dynamic> json) => QuestionScore(
-        questionId: json['questionId'] as String,
-        categoryId: json['categoryId'] as String,
-        questionText: json['questionText'] as String,
-        score: json['score'] as int,
-        weight: (json['weight'] as num?)?.toDouble() ?? 1.0,
-        observation: (json['observation'] as String?) ?? '',
-        hasRecordedProblem: (json['hasRecordedProblem'] as bool?) ?? false,
-        photoPath: json['photoPath'] as String?,
+  factory QuestionScore.fromJson(Map<String, dynamic> json) {
+    AnswerCompliance parsedCompliance;
+    if (json['compliance'] != null) {
+      parsedCompliance = AnswerCompliance.values.firstWhere(
+        (c) => c.name == json['compliance'],
+        orElse: () => AnswerCompliance.conforme,
       );
+    } else {
+      final oldScore = (json['score'] as int?) ?? 5;
+      if (oldScore >= 4) {
+        parsedCompliance = AnswerCompliance.conforme;
+      } else if (oldScore == 3) {
+        parsedCompliance = AnswerCompliance.parcial;
+      } else {
+        parsedCompliance = AnswerCompliance.naoConforme;
+      }
+    }
+
+    return QuestionScore(
+      questionId: json['questionId'] as String,
+      categoryId: json['categoryId'] as String,
+      questionText: json['questionText'] as String,
+      compliance: parsedCompliance,
+      weight: (json['weight'] as num?)?.toDouble() ?? 1.0,
+      observation: (json['observation'] as String?) ?? '',
+      problemDescription: (json['problemDescription'] as String?) ?? '',
+      chosenAction: (json['chosenAction'] as String?) ?? '',
+      responsible: (json['responsible'] as String?) ?? '',
+      dueDate: json['dueDate'] != null
+          ? DateTime.parse(json['dueDate'] as String)
+          : null,
+      actionStatus: TaskStatus.values.firstWhere(
+        (s) => s.name == json['actionStatus'],
+        orElse: () => TaskStatus.pendente,
+      ),
+      hasRecordedProblem: (json['hasRecordedProblem'] as bool?) ?? false,
+      photoPath: json['photoPath'] as String?,
+    );
+  }
 }
 
 class SenseItemRecord {
@@ -214,6 +334,7 @@ class SenseItemRecord {
   final String categoryId;
   final String senseName;
   final String itemIdentified;
+  final Map<String, String> extraFields;
   final List<String> selectedActions;
   final String customAction;
   final String observation;
@@ -228,6 +349,7 @@ class SenseItemRecord {
     required this.categoryId,
     required this.senseName,
     required this.itemIdentified,
+    this.extraFields = const {},
     required this.selectedActions,
     this.customAction = '',
     this.observation = '',
@@ -247,12 +369,17 @@ class SenseItemRecord {
   }
 
   String toReadableSummary() {
-    final actionsText =
-        allChosenActions.isEmpty ? 'Nenhuma selecionada' : allChosenActions.join(', ');
+    final actionsText = allChosenActions.isEmpty
+        ? 'Nenhuma selecionada'
+        : allChosenActions.join(', ');
+    final extras = extraFields.entries
+        .where((e) => e.value.trim().isNotEmpty)
+        .map((e) => '${e.key.toUpperCase()}: ${e.value.trim()}')
+        .join('\n');
     return '''
 SENSO: $senseName
 IDENTIFICAÇÃO: $itemIdentified
-AÇÕES ESCOLHIDAS: $actionsText
+${extras.isEmpty ? '' : '$extras\n'}AÇÕES ESCOLHIDAS: $actionsText
 OBSERVAÇÃO: ${observation.isEmpty ? '-' : observation}
 DECISÃO (O que fazer): ${decision.isEmpty ? '-' : decision}
 EXECUÇÃO (Como fazer): ${execution.isEmpty ? '-' : execution}
@@ -266,6 +393,7 @@ VERIFICAÇÃO (Acompanhar): ${verification.isEmpty ? '-' : verification}
         'categoryId': categoryId,
         'senseName': senseName,
         'itemIdentified': itemIdentified,
+        'extraFields': extraFields,
         'selectedActions': selectedActions,
         'customAction': customAction,
         'observation': observation,
@@ -282,6 +410,8 @@ VERIFICAÇÃO (Acompanhar): ${verification.isEmpty ? '-' : verification}
         categoryId: json['categoryId'] as String,
         senseName: json['senseName'] as String,
         itemIdentified: json['itemIdentified'] as String,
+        extraFields: Map<String, String>.from(
+            json['extraFields'] as Map? ?? const {}),
         selectedActions:
             List<String>.from(json['selectedActions'] as List? ?? []),
         customAction: (json['customAction'] as String?) ?? '',
@@ -373,10 +503,12 @@ class AuditRecord {
   });
 
   double get overallPercent {
-    if (answers.isEmpty) return 0;
+    final applicable =
+        answers.where((a) => a.compliance.isApplicable).toList();
+    if (applicable.isEmpty) return 0;
     double weightedSum = 0;
     double maxWeighted = 0;
-    for (final a in answers) {
+    for (final a in applicable) {
       weightedSum += a.score * a.weight;
       maxWeighted += 5.0 * a.weight;
     }
@@ -385,7 +517,9 @@ class AuditRecord {
   }
 
   double categoryPercent(String categoryId) {
-    final items = answers.where((a) => a.categoryId == categoryId).toList();
+    final items = answers
+        .where((a) => a.categoryId == categoryId && a.compliance.isApplicable)
+        .toList();
     if (items.isEmpty) return 0;
     double sum = 0;
     double max = 0;
@@ -396,9 +530,18 @@ class AuditRecord {
     return max == 0 ? 0 : (sum / max) * 100.0;
   }
 
-  int get compliantCount => answers.where((a) => a.score >= 4).length;
-  int get attentionCount => answers.where((a) => a.score == 3).length;
-  int get nonCompliantCount => answers.where((a) => a.score <= 2).length;
+  int get compliantCount =>
+      answers.where((a) => a.compliance == AnswerCompliance.conforme).length;
+  int get attentionCount =>
+      answers.where((a) => a.compliance == AnswerCompliance.parcial).length;
+  int get nonCompliantCount => answers
+      .where((a) => a.compliance == AnswerCompliance.naoConforme)
+      .length;
+  int get notApplicableCount => answers
+      .where((a) => a.compliance == AnswerCompliance.naoAplicavel)
+      .length;
+  int get totalApplicableCount =>
+      answers.where((a) => a.compliance.isApplicable).length;
 
   String get statusLabel {
     final p = overallPercent;
@@ -480,8 +623,6 @@ class AuditRecord {
       );
 }
 
-enum TaskStatus { pendente, emAndamento, concluida }
-
 class ActionTask {
   final String id;
   final String auditId;
@@ -508,8 +649,7 @@ class ActionTask {
   });
 
   bool get isOverdue =>
-      status != TaskStatus.concluida &&
-      DateTime.now().isAfter(dueDate);
+      status != TaskStatus.concluida && DateTime.now().isAfter(dueDate);
 
   ActionTask copyWith({
     TaskStatus? status,
@@ -608,66 +748,54 @@ String formatDateBr(DateTime d) {
 }
 
 List<CategoryCriteria> defaultFiveSCategories({required bool isPersonal}) {
-  return [
+  return const [
     CategoryCriteria(
       id: 'seiri',
       code: 'Seiri',
       name: 'Utilização',
-      subtitle: 'Apenas o necessário?',
+      subtitle: 'O que é necessário e desnecessário?',
       colorValue: 0xFFE53935,
-      questions: isPersonal
-          ? const [
-              AuditQuestion(
-                  id: 's1_q1',
-                  text: 'Itens sem uso nos últimos meses foram descartados/doados?'),
-              AuditQuestion(
-                  id: 's1_q2',
-                  text: 'Superfícies (mesa, armário, celular) contêm apenas o essencial?'),
-              AuditQuestion(
-                  id: 's1_q3',
-                  text: 'Arquivos digitais ou papéis duplicados/obsoletos foram eliminados?'),
-            ]
-          : const [
-              AuditQuestion(
-                  id: 's1_p1',
-                  text: 'Materiais, ferramentas e equipamentos desnecessários foram removidos?'),
-              AuditQuestion(
-                  id: 's1_p2',
-                  text: 'Corredores, bancadas e estoques estão livres de itens obsoletos?'),
-              AuditQuestion(
-                  id: 's1_p3',
-                  text: 'Documentos e registros físicos/digitais sem uso foram arquivados ou descartados?'),
-            ],
+      questions: [
+        AuditQuestion(id: 's1_1', text: 'Existem objetos que você não utiliza mais?'),
+        AuditQuestion(id: 's1_2', text: 'Existem roupas que não usa há muito tempo?'),
+        AuditQuestion(id: 's1_3', text: 'Existem materiais duplicados ou em excesso?'),
+        AuditQuestion(id: 's1_4', text: 'Existem ferramentas sem utilidade?'),
+        AuditQuestion(id: 's1_5', text: 'Existem documentos antigos que não precisam ser mantidos?'),
+        AuditQuestion(id: 's1_6', text: 'Existem produtos vencidos?'),
+        AuditQuestion(id: 's1_7', text: 'Existem equipamentos quebrados ou sem funcionamento?'),
+        AuditQuestion(id: 's1_8', text: 'Existem arquivos digitais desnecessários?'),
+        AuditQuestion(id: 's1_9', text: 'Existem materiais guardados sem finalidade definida?'),
+        AuditQuestion(id: 's1_10', text: 'A quantidade de objetos corresponde à sua necessidade?'),
+        AuditQuestion(id: 's1_11', text: 'Existem materiais que poderiam ser compartilhados?'),
+        AuditQuestion(id: 's1_12', text: 'Existem itens que poderiam ser vendidos ou doados?'),
+        AuditQuestion(id: 's1_13', text: 'Existem objetos que precisam de reparo antes de serem reutilizados?'),
+        AuditQuestion(id: 's1_14', text: 'Existem materiais que deveriam ser descartados corretamente?'),
+        AuditQuestion(id: 's1_15', text: 'Tudo o que está no ambiente possui uma finalidade?'),
+      ],
     ),
     CategoryCriteria(
       id: 'seiton',
       code: 'Seiton',
       name: 'Organização',
-      subtitle: 'Tudo no seu lugar?',
+      subtitle: 'Cada coisa está no seu lugar?',
       colorValue: 0xFFFBC02D,
-      questions: isPersonal
-          ? const [
-              AuditQuestion(
-                  id: 's2_q1',
-                  text: 'Cada objeto pessoal tem um local fixo e fácil de acessar?'),
-              AuditQuestion(
-                  id: 's2_q2',
-                  text: 'Gavetas, pastas de estudo/finanças e cabos estão organizados?'),
-              AuditQuestion(
-                  id: 's2_q3',
-                  text: 'É possível encontrar qualquer item importante em menos de 30 segundos?'),
-            ]
-          : const [
-              AuditQuestion(
-                  id: 's2_p1',
-                  text: 'Cada ferramenta, estoque e documento possui local definido e identificado?'),
-              AuditQuestion(
-                  id: 's2_p2',
-                  text: 'Etiquetas, demarcações de piso e quadros de gestão visual estão legíveis?'),
-              AuditQuestion(
-                  id: 's2_p3',
-                  text: 'Itens de uso frequente ficam próximos ao posto de trabalho?'),
-            ],
+      questions: [
+        AuditQuestion(id: 's2_1', text: 'Todos os objetos possuem um local definido?'),
+        AuditQuestion(id: 's2_2', text: 'Os objetos estão guardados nos lugares corretos?'),
+        AuditQuestion(id: 's2_3', text: 'Os itens mais utilizados estão em locais de fácil acesso?'),
+        AuditQuestion(id: 's2_4', text: 'Existe identificação nos armários, caixas e gavetas?'),
+        AuditQuestion(id: 's2_5', text: 'Os materiais estão separados por categorias?'),
+        AuditQuestion(id: 's2_6', text: 'Existe excesso de objetos nos espaços de armazenamento?'),
+        AuditQuestion(id: 's2_7', text: 'Os documentos estão organizados?'),
+        AuditQuestion(id: 's2_8', text: 'As ferramentas estão organizadas e identificadas?'),
+        AuditQuestion(id: 's2_9', text: 'Os produtos estão armazenados corretamente?'),
+        AuditQuestion(id: 's2_10', text: 'Existe uma identificação visual dos espaços?'),
+        AuditQuestion(id: 's2_11', text: 'É fácil encontrar qualquer objeto quando necessário?'),
+        AuditQuestion(id: 's2_12', text: 'Os corredores e passagens estão livres?'),
+        AuditQuestion(id: 's2_13', text: 'Existe um padrão para guardar os objetos?'),
+        AuditQuestion(id: 's2_14', text: 'Os espaços são aproveitados adequadamente?'),
+        AuditQuestion(id: 's2_15', text: 'Os objetos são devolvidos aos seus lugares depois do uso?'),
+      ],
     ),
     CategoryCriteria(
       id: 'seiso',
@@ -675,89 +803,78 @@ List<CategoryCriteria> defaultFiveSCategories({required bool isPersonal}) {
       name: 'Limpeza',
       subtitle: 'Limpo e conservado?',
       colorValue: 0xFF00C49A,
-      questions: isPersonal
-          ? const [
-              AuditQuestion(
-                  id: 's3_q1',
-                  text: 'O ambiente (quarto, mesa, casa) está livre de poeira, lixo e sujeira?'),
-              AuditQuestion(
-                  id: 's3_q2',
-                  text: 'Equipamentos (notebook, eletrônicos, utensílios) estão limpos e conservados?'),
-              AuditQuestion(
-                  id: 's3_q3',
-                  text: 'As fontes de bagunça ou sujeira recorrente foram identificadas?'),
-            ]
-          : const [
-              AuditQuestion(
-                  id: 's3_p1',
-                  text: 'Pisos, bancadas, máquinas e escritórios estão limpos e sem vazamentos/resíduos?'),
-              AuditQuestion(
-                  id: 's3_p2',
-                  text: 'Lixeiras e coletores seletivos estão adequados e não transbordando?'),
-              AuditQuestion(
-                  id: 's3_p3',
-                  text: 'A limpeza faz parte da rotina de inspeção dos equipamentos?'),
-            ],
+      questions: [
+        AuditQuestion(id: 's3_1', text: 'O ambiente está limpo?'),
+        AuditQuestion(id: 's3_2', text: 'Os pisos estão limpos e conservados?'),
+        AuditQuestion(id: 's3_3', text: 'As paredes estão livres de sujeiras?'),
+        AuditQuestion(id: 's3_4', text: 'Os móveis estão limpos?'),
+        AuditQuestion(id: 's3_5', text: 'Os equipamentos estão limpos?'),
+        AuditQuestion(id: 's3_6', text: 'Os objetos estão livres de poeira?'),
+        AuditQuestion(id: 's3_7', text: 'Existem locais com acúmulo de sujeira?'),
+        AuditQuestion(id: 's3_8', text: 'Existem lixeiras adequadas?'),
+        AuditQuestion(id: 's3_9', text: 'O lixo é retirado regularmente?'),
+        AuditQuestion(id: 's3_10', text: 'Existem manchas, vazamentos ou infiltrações?'),
+        AuditQuestion(id: 's3_11', text: 'Os materiais de limpeza estão organizados?'),
+        AuditQuestion(id: 's3_12', text: 'Os banheiros estão limpos e higienizados?'),
+        AuditQuestion(id: 's3_13', text: 'Os alimentos e produtos estão armazenados em condições adequadas?'),
+        AuditQuestion(id: 's3_14', text: 'Existe uma rotina de limpeza?'),
+        AuditQuestion(id: 's3_15', text: 'As fontes de sujeira são identificadas e eliminadas?'),
+        AuditQuestion(id: 's3_16', text: 'Existe manutenção preventiva dos equipamentos?'),
+        AuditQuestion(id: 's3_17', text: 'Todos sabem como realizar a limpeza corretamente?'),
+      ],
     ),
     CategoryCriteria(
       id: 'seiketsu',
       code: 'Seiketsu',
       name: 'Padronização',
-      subtitle: 'Segue os padrões?',
+      subtitle: 'Existem padrões definidos?',
       colorValue: 0xFF1D84F2,
-      questions: isPersonal
-          ? const [
-              AuditQuestion(
-                  id: 's4_q1',
-                  text: 'Existem regras claras de organização (ex.: caixa de entrada, pastas financeiras)?'),
-              AuditQuestion(
-                  id: 's4_q2',
-                  text: 'Os ambientes seguem um padrão visual uniforme e funcional?'),
-              AuditQuestion(
-                  id: 's4_q3',
-                  text: 'Há checklists ou horários fixos para revisar estudos, finanças e tarefas?'),
-            ]
-          : const [
-              AuditQuestion(
-                  id: 's4_p1',
-                  text: 'Existem procedimentos padrão (POPs) visíveis e atualizados no setor?'),
-              AuditQuestion(
-                  id: 's4_p2',
-                  text: 'Cores, etiquetas, sinalização de segurança e padrões de estoque estão uniformes?'),
-              AuditQuestion(
-                  id: 's4_p3',
-                  text: 'Qualquer colaborador novo entende facilmente onde tudo deve ficar?'),
-            ],
+      questions: [
+        AuditQuestion(id: 's4_1', text: 'Existem padrões de organização definidos?'),
+        AuditQuestion(id: 's4_2', text: 'Existem padrões de limpeza?'),
+        AuditQuestion(id: 's4_3', text: 'Existem instruções para guardar os materiais?'),
+        AuditQuestion(id: 's4_4', text: 'Os objetos possuem identificação padronizada?'),
+        AuditQuestion(id: 's4_5', text: 'Existem procedimentos documentados?'),
+        AuditQuestion(id: 's4_6', text: 'As regras são conhecidas por todos?'),
+        AuditQuestion(id: 's4_7', text: 'Existem checklists de verificação?'),
+        AuditQuestion(id: 's4_8', text: 'Existe uma frequência definida para as atividades?'),
+        AuditQuestion(id: 's4_9', text: 'Existem responsáveis pelas atividades?'),
+        AuditQuestion(id: 's4_10', text: 'Existem fotografias demonstrando o padrão correto?'),
+        AuditQuestion(id: 's4_11', text: 'Os ambientes seguem um mesmo padrão de organização?'),
+        AuditQuestion(id: 's4_12', text: 'Existem indicadores para acompanhar os resultados?'),
+        AuditQuestion(id: 's4_13', text: 'Os padrões são atualizados quando necessário?'),
+        AuditQuestion(id: 's4_14', text: 'Existem instruções visuais nos locais de trabalho?'),
+        AuditQuestion(id: 's4_15', text: 'Os procedimentos são seguidos corretamente?'),
+        AuditQuestion(id: 's4_16', text: 'Existe um padrão para armazenar documentos e arquivos?'),
+        AuditQuestion(id: 's4_17', text: 'As melhorias realizadas são registradas?'),
+      ],
     ),
     CategoryCriteria(
       id: 'shitsuke',
       code: 'Shitsuke',
       name: 'Disciplina',
-      subtitle: 'Mantém a rotina?',
+      subtitle: 'Os padrões são mantidos?',
       colorValue: 0xFF8E24AA,
-      questions: isPersonal
-          ? const [
-              AuditQuestion(
-                  id: 's5_q1',
-                  text: 'Os itens são devolvidos ao lugar logo após o uso diariamente?'),
-              AuditQuestion(
-                  id: 's5_q2',
-                  text: 'A rotina semanal de revisão/organização está sendo cumprida?'),
-              AuditQuestion(
-                  id: 's5_q3',
-                  text: 'Os combinados da casa ou plano de estudos são mantidos sem cobrança?'),
-            ]
-          : const [
-              AuditQuestion(
-                  id: 's5_p1',
-                  text: 'A equipe mantém os padrões 5S no dia a dia sem depender de auditoria?'),
-              AuditQuestion(
-                  id: 's5_p2',
-                  text: 'Auditorias anteriores tiveram planos de ação concluídos no prazo?'),
-              AuditQuestion(
-                  id: 's5_p3',
-                  text: 'Os colaboradores utilizam EPIs e respeitam normas de segurança e qualidade?'),
-            ],
+      questions: [
+        AuditQuestion(id: 's5_1', text: 'Os padrões estabelecidos são cumpridos?'),
+        AuditQuestion(id: 's5_2', text: 'Os objetos são devolvidos aos seus lugares?'),
+        AuditQuestion(id: 's5_3', text: 'A limpeza é realizada regularmente?'),
+        AuditQuestion(id: 's5_4', text: 'As rotinas são mantidas?'),
+        AuditQuestion(id: 's5_5', text: 'As pessoas seguem os procedimentos?'),
+        AuditQuestion(id: 's5_6', text: 'Existem atrasos frequentes nas atividades?'),
+        AuditQuestion(id: 's5_7', text: 'As auditorias são realizadas periodicamente?'),
+        AuditQuestion(id: 's5_8', text: 'Os problemas encontrados são corrigidos?'),
+        AuditQuestion(id: 's5_9', text: 'Existe acompanhamento dos planos de ação?'),
+        AuditQuestion(id: 's5_10', text: 'Os responsáveis cumprem suas tarefas?'),
+        AuditQuestion(id: 's5_11', text: 'Existem treinamentos periódicos?'),
+        AuditQuestion(id: 's5_12', text: 'As pessoas participam das melhorias?'),
+        AuditQuestion(id: 's5_13', text: 'Os resultados das auditorias são divulgados?'),
+        AuditQuestion(id: 's5_14', text: 'As boas práticas são reconhecidas?'),
+        AuditQuestion(id: 's5_15', text: 'Os problemas que já foram corrigidos voltam a acontecer?'),
+        AuditQuestion(id: 's5_16', text: 'Existem metas de melhoria?'),
+        AuditQuestion(id: 's5_17', text: 'Os resultados anteriores são comparados?'),
+        AuditQuestion(id: 's5_18', text: 'Existe comprometimento com a melhoria contínua?'),
+      ],
     ),
   ];
 }

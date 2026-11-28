@@ -1,10 +1,8 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import '../models/audit_models.dart';
 import '../services/export_service.dart';
 import '../widgets/five_s_widgets.dart';
-import 'item_action_screens.dart';
+import 'sense_page_screen.dart';
 
 class NewAuditScreen extends StatefulWidget {
   final AuditMode initialMode;
@@ -28,7 +26,6 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
   late AuditTemplate _template;
   late TextEditingController _areaCtrl;
   final _obsCtrl = TextEditingController();
-  final _picker = ImagePicker();
   late Map<String, QuestionScore> _answers;
   final List<SenseItemRecord> _itemRecords = [];
   int _tab = 0; // 0 = Geral, 1 = Detalhes
@@ -56,54 +53,53 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
           questionId: q.id,
           categoryId: cat.id,
           questionText: q.text,
-          score: 5,
+          compliance: AnswerCompliance.conforme,
           weight: q.weight * cat.weight,
         );
       }
     }
   }
 
-  double _categoryAvgFive(CategoryCriteria cat) {
-    final list =
-        cat.questions.map((q) => _answers[q.id]?.score ?? 5).toList();
-    if (list.isEmpty) return 5;
-    return list.reduce((a, b) => a + b) / list.length;
-  }
-
-  Future<void> _pickPhoto(String questionId) async {
-    final picked =
-        await _picker.pickImage(source: ImageSource.camera, imageQuality: 70);
-    if (picked != null && mounted) {
-      setState(() {
-        _answers[questionId] =
-            _answers[questionId]!.copyWith(photoPath: picked.path);
-      });
+  double _categoryPercent(CategoryCriteria cat) {
+    final applicable = cat.questions
+        .map((q) => _answers[q.id]!)
+        .where((a) => a.compliance.isApplicable)
+        .toList();
+    if (applicable.isEmpty) return 0;
+    double sum = 0;
+    double max = 0;
+    for (final a in applicable) {
+      sum += a.score * a.weight;
+      max += 5.0 * a.weight;
     }
+    return max == 0 ? 0 : (sum / max) * 100.0;
   }
 
-  Future<void> _openItemRegister(CategoryCriteria cat,
-      {SenseItemRecord? editing}) async {
-    final res = await Navigator.push<SenseItemRecord>(
+  Future<void> _openSensePage(CategoryCriteria cat) async {
+    final initialCatAnswers = <String, QuestionScore>{};
+    for (final q in cat.questions) {
+      initialCatAnswers[q.id] = _answers[q.id]!;
+    }
+    final initialCatItems =
+        _itemRecords.where((r) => r.categoryId == cat.id).toList();
+
+    final result = await Navigator.push<SensePageResult>(
       context,
       MaterialPageRoute(
-        builder: (_) => SenseItemRegisterScreen(
+        builder: (_) => SensePageScreen(
           category: cat,
-          initialRecord: editing,
+          initialAnswers: initialCatAnswers,
+          initialItems: initialCatItems,
+          defaultResponsible: widget.auditorName,
         ),
       ),
     );
-    if (res != null && mounted) {
+
+    if (result != null && mounted) {
       setState(() {
-        if (editing != null) {
-          final idx = _itemRecords.indexWhere((e) => e.id == editing.id);
-          if (idx >= 0) {
-            _itemRecords[idx] = res;
-          } else {
-            _itemRecords.add(res);
-          }
-        } else {
-          _itemRecords.add(res);
-        }
+        _answers.addAll(result.answers);
+        _itemRecords.removeWhere((r) => r.categoryId == cat.id);
+        _itemRecords.addAll(result.items);
       });
     }
   }
@@ -188,6 +184,7 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
                         widget.templates.firstWhere((t) => t.id == id);
                     _areaCtrl.text = _template.areaDefault;
                     _initAnswers();
+                    _itemRecords.clear();
                   });
                 },
               ),
@@ -211,26 +208,42 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
           ),
           const SizedBox(height: 18),
           Text(
-            'Avalie os critérios (${_template.framework}):',
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            'Toque em cada Senso para abrir a página (${_template.framework}):',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 10),
           ..._template.categories.map((cat) {
-            final avg = _categoryAvgFive(cat);
+            final pct = _categoryPercent(cat);
             final shortCode =
                 cat.code.length >= 2 ? cat.code.substring(0, 2) : cat.code;
-            final catItems = _itemRecords
-                .where((r) => r.categoryId == cat.id)
-                .toList();
+            final catAnswers =
+                cat.questions.map((q) => _answers[q.id]!).toList();
+            final deviations = catAnswers
+                .where((a) => a.compliance.needsAction)
+                .length;
+            final catItemsCount =
+                _itemRecords.where((r) => r.categoryId == cat.id).length;
+
+            final subtitleExtra = <String>[
+              '${cat.questions.length} perguntas',
+              if (deviations > 0) '$deviations desvio(s)',
+              if (catItemsCount > 0) '$catItemsCount registro(s)',
+            ].join(' • ');
 
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               decoration: BoxDecoration(
                 color: AppColors.card,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(
+                  color: deviations > 0
+                      ? AppColors.yellow.withValues(alpha: 0.7)
+                      : AppColors.border,
+                ),
               ),
-              child: ExpansionTile(
+              child: ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                 leading: CircleAvatar(
                   backgroundColor: cat.color,
                   child: Text(
@@ -241,175 +254,35 @@ class _NewAuditScreenState extends State<NewAuditScreen> {
                         fontSize: 12),
                   ),
                 ),
-                title: Text(cat.name,
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                title: Text(
+                  '${cat.code} – ${cat.name}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
                 subtitle: Text(
-                  catItems.isEmpty
-                      ? cat.subtitle
-                      : '${cat.subtitle} • ${catItems.length} item(ns) registrado(s)',
+                  '${cat.subtitle}\n$subtitleExtra',
                   style: const TextStyle(
                       color: AppColors.textMuted, fontSize: 12),
                 ),
-                trailing: Text(
-                  '${avg.toStringAsFixed(1)}/5',
-                  style: TextStyle(
-                      color: avg >= 4 ? AppColors.green : AppColors.yellow,
-                      fontWeight: FontWeight.bold),
+                isThreeLine: true,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${pct.round()}%',
+                      style: TextStyle(
+                        color: pct >= 85
+                            ? AppColors.green
+                            : (pct >= 65 ? AppColors.yellow : AppColors.red),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.chevron_right,
+                        color: AppColors.textMuted),
+                  ],
                 ),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: cat.color),
-                        ),
-                        onPressed: () => _openItemRegister(cat),
-                        icon: Icon(Icons.add_circle_outline, color: cat.color),
-                        label: Text(
-                          'Registrar situação / item com opções (${cat.name})',
-                          style: TextStyle(color: cat.color, fontSize: 12),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (catItems.isNotEmpty)
-                    ...catItems.map(
-                      (item) => Container(
-                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.itemIdentified,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'Ações: ${item.allChosenActions.join(", ")}',
-                                    style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.textMuted),
-                                  ),
-                                  Text(
-                                    'Prazo: ${formatDateBr(item.deadlineDate)}',
-                                    style: const TextStyle(
-                                        fontSize: 11, color: AppColors.green),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.edit, size: 18),
-                              onPressed: () =>
-                                  _openItemRegister(cat, editing: item),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline,
-                                  size: 18, color: AppColors.red),
-                              onPressed: () => setState(() =>
-                                  _itemRecords.removeWhere(
-                                      (e) => e.id == item.id)),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ...cat.questions.map((q) {
-                    final ans = _answers[q.id]!;
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(q.text, style: const TextStyle(fontSize: 13)),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: List.generate(6, (score) {
-                              final selected = ans.score == score;
-                              return ChoiceChip(
-                                label: Text('$score'),
-                                selected: selected,
-                                selectedColor: score >= 4
-                                    ? AppColors.green
-                                    : (score == 3
-                                        ? AppColors.yellow
-                                        : AppColors.red),
-                                onSelected: (_) {
-                                  setState(() {
-                                    _answers[q.id] = ans.copyWith(
-                                      score: score,
-                                      hasRecordedProblem: score <= 2,
-                                    );
-                                  });
-                                },
-                              );
-                            }),
-                          ),
-                          Row(
-                            children: [
-                              TextButton.icon(
-                                onPressed: () => _pickPhoto(q.id),
-                                icon: const Icon(Icons.camera_alt, size: 16),
-                                label: Text(ans.photoPath == null
-                                    ? 'Evidência (Foto)'
-                                    : 'Foto anexada ✓'),
-                              ),
-                              const Spacer(),
-                              Checkbox(
-                                value: ans.hasRecordedProblem,
-                                onChanged: (v) {
-                                  setState(() {
-                                    _answers[q.id] = ans.copyWith(
-                                        hasRecordedProblem: v ?? false);
-                                  });
-                                },
-                              ),
-                              const Text('Registrar problema',
-                                  style: TextStyle(fontSize: 12)),
-                            ],
-                          ),
-                          if (ans.photoPath != null &&
-                              File(ans.photoPath!).existsSync())
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: Image.file(
-                                  File(ans.photoPath!),
-                                  height: 80,
-                                  width: double.infinity,
-                                  fit: BoxFit.cover,
-                                ),
-                              ),
-                            ),
-                          TextField(
-                            decoration: const InputDecoration(
-                              hintText: 'Observação específica (opcional)',
-                              isDense: true,
-                            ),
-                            onChanged: (val) {
-                              _answers[q.id] = ans.copyWith(observation: val);
-                            },
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                ],
+                onTap: () => _openSensePage(cat),
               ),
             );
           }),
@@ -512,13 +385,17 @@ class AuditResultScreen extends StatelessWidget {
             child: Column(
               children: [
                 _summaryRow(Icons.check_circle, AppColors.green,
-                    'Itens Conformes', '${audit.compliantCount}'),
-                _summaryRow(Icons.warning_amber, AppColors.yellow, 'Atenções',
+                    'Conformes', '${audit.compliantCount}'),
+                _summaryRow(Icons.warning_amber, AppColors.yellow, 'Parciais',
                     '${audit.attentionCount}'),
                 _summaryRow(Icons.cancel, AppColors.red, 'Não Conformes',
                     '${audit.nonCompliantCount}'),
-                _summaryRow(Icons.list_alt, AppColors.blue, 'Total Avaliado',
-                    '${audit.answers.length}'),
+                if (audit.notApplicableCount > 0)
+                  _summaryRow(Icons.remove_circle_outline, AppColors.textMuted,
+                      'Não Aplicáveis (desconsideradas)',
+                      '${audit.notApplicableCount}'),
+                _summaryRow(Icons.list_alt, AppColors.blue, 'Total Aplicável',
+                    '${audit.totalApplicableCount}'),
               ],
             ),
           ),
@@ -697,7 +574,7 @@ class AiAnalysisScreen extends StatelessWidget {
             icon: Icons.fact_check,
             color: AppColors.red,
             items: analysis.recordedProblems.isEmpty
-                ? ['Nenhum problema ou desvio crítico foi registrado manualmente.']
+                ? ['Nenhum problema ou desvio crítico foi registrado.']
                 : analysis.recordedProblems,
           ),
           _sectionCard(

@@ -265,10 +265,10 @@ class _QuestionAuditCard extends StatefulWidget {
 class _QuestionAuditCardState extends State<_QuestionAuditCard>
     with AutomaticKeepAliveClientMixin {
   final _picker = ImagePicker();
-  late TextEditingController _problemCtrl;
+  final _topicInputCtrl = TextEditingController();
   late TextEditingController _obsCtrl;
   late TextEditingController _respCtrl;
-  bool _manualExpand = false;
+  bool _showExtras = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -276,8 +276,6 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
   @override
   void initState() {
     super.initState();
-    _problemCtrl =
-        TextEditingController(text: widget.answer.problemDescription);
     _obsCtrl = TextEditingController(text: widget.answer.observation);
     _respCtrl = TextEditingController(
       text: widget.answer.responsible.isEmpty
@@ -288,10 +286,208 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
 
   @override
   void dispose() {
-    _problemCtrl.dispose();
+    _topicInputCtrl.dispose();
     _obsCtrl.dispose();
     _respCtrl.dispose();
     super.dispose();
+  }
+
+  void _syncAndEmit(List<QuestionTopic> topics) {
+    final probSummary = topics.map((t) => t.title).join('; ');
+    final actionSummary = topics
+        .expand((t) => t.actions)
+        .toSet()
+        .join(', ');
+    widget.onChanged(
+      widget.answer.copyWith(
+        topics: topics,
+        problemDescription: probSummary,
+        chosenAction: actionSummary,
+        hasRecordedProblem:
+            topics.isNotEmpty || widget.answer.compliance.needsAction,
+      ),
+    );
+  }
+
+  void _addTopic() {
+    final text = _topicInputCtrl.text.trim();
+    if (text.isEmpty) return;
+    _topicInputCtrl.clear();
+    final updated = [
+      ...widget.answer.topics,
+      QuestionTopic(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        title: text,
+      ),
+    ];
+    _syncAndEmit(updated);
+  }
+
+  Future<void> _pickActionsSheet(int topicIndex) async {
+    final topic = widget.answer.topics[topicIndex];
+    final recognition = SenseActionLibrary.recognizeSituation(
+      topic.title,
+      forcedCategoryId: widget.category.id,
+    );
+    final baseOptions = SenseActionLibrary.optionsFor(widget.category.id);
+    final allOptions = <String>{
+      ...baseOptions,
+      ...topic.actions,
+    }.toList();
+    final selected = Set<String>.from(topic.actions);
+
+    final result = await showModalBottomSheet<List<String>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheet) {
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                    16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Sugestões e Ações — "${topic.title}"',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      recognition.smartTip,
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textMuted),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 260,
+                      child: Scrollbar(
+                        thumbVisibility: true,
+                        child: ListView.builder(
+                          itemCount: allOptions.length,
+                          itemBuilder: (_, i) {
+                            final opt = allOptions[i];
+                            final isStar =
+                                recognition.highlightedOptions.contains(opt);
+                            return CheckboxListTile(
+                              dense: true,
+                              value: selected.contains(opt),
+                              activeColor: widget.category.color,
+                              title: Text(
+                                isStar ? '★ $opt' : opt,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color:
+                                      isStar ? AppColors.yellow : Colors.white,
+                                ),
+                              ),
+                              onChanged: (v) {
+                                setSheet(() {
+                                  if (v ?? false) {
+                                    selected.add(opt);
+                                  } else {
+                                    selected.remove(opt);
+                                  }
+                                });
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final custom = await _showCreateActionDialog();
+                            if (custom != null && custom.isNotEmpty) {
+                              setSheet(() {
+                                if (!allOptions.contains(custom)) {
+                                  allOptions.add(custom);
+                                }
+                                selected.add(custom);
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.add, size: 16),
+                          label: const Text('Criar outra ação'),
+                        ),
+                        const Spacer(),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.green),
+                          onPressed: () =>
+                              Navigator.pop(ctx, selected.toList()),
+                          child: const Text('Confirmar',
+                              style: TextStyle(color: Colors.white)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (result != null && mounted) {
+      final list = List<QuestionTopic>.from(widget.answer.topics);
+      list[topicIndex] = topic.copyWith(actions: result);
+      _syncAndEmit(list);
+    }
+  }
+
+  Future<String?> _showCreateActionDialog() async {
+    final ctrl = TextEditingController();
+    final created = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Criar outra ação'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'Digite a ação personalizada...',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.green),
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Adicionar',
+                style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    return created;
+  }
+
+  Future<void> _addCustomActionToTopic(int topicIndex) async {
+    final custom = await _showCreateActionDialog();
+    if (custom != null && custom.isNotEmpty && mounted) {
+      final list = List<QuestionTopic>.from(widget.answer.topics);
+      final current = List<String>.from(list[topicIndex].actions);
+      if (!current.contains(custom)) {
+        current.add(custom);
+      }
+      list[topicIndex] = list[topicIndex].copyWith(actions: current);
+      _syncAndEmit(list);
+    }
   }
 
   Future<void> _pickPhoto() async {
@@ -320,16 +516,9 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
   Widget build(BuildContext context) {
     super.build(context);
     final ans = widget.answer;
-    final showDetails = _manualExpand || ans.compliance.needsAction;
-    final options = SenseActionLibrary.optionsFor(widget.category.id);
-    final selectedSet = ans.chosenAction
-        .split(', ')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toSet();
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.card,
@@ -343,41 +532,143 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 1. PERGUNTA
           Text(
             widget.question.text,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: AnswerCompliance.values.map((c) {
-              final selected = ans.compliance == c;
-              return ChoiceChip(
-                label: Text(
-                  c.label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: selected ? Colors.white : Colors.white70,
+
+          // 2. PROBLEMA (O QUE ESTÁ ERRADO) LOGO ABAIXO DA PERGUNTA
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _topicInputCtrl,
+                  onSubmitted: (_) => _addTopic(),
+                  decoration: InputDecoration(
+                    labelText: 'Problema (o que está errado)',
+                    hintText: 'Ex.: Camisas que não uso mais...',
+                    isDense: true,
+                    filled: true,
+                    fillColor: AppColors.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 ),
-                selected: selected,
-                selectedColor: c.color,
-                onSelected: (_) {
-                  widget.onChanged(
-                    ans.copyWith(
-                      compliance: c,
-                      hasRecordedProblem: c.needsAction,
-                      responsible: _respCtrl.text.trim(),
-                      dueDate: ans.dueDate ??
-                          DateTime.now().add(const Duration(days: 7)),
-                    ),
-                  );
-                },
-              );
-            }).toList(),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                style: IconButton.styleFrom(
+                    backgroundColor: widget.category.color),
+                onPressed: _addTopic,
+                icon: const Icon(Icons.add, color: Colors.white),
+                tooltip: 'Adicionar tópico',
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
+
+          // 3. LISTA DE TÓPICOS COM 3 PONTINHOS (⋮)
+          if (ans.topics.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            ...List.generate(ans.topics.length, (idx) {
+              final topic = ans.topics[idx];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.circle, size: 8, color: widget.category.color),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => _pickActionsSheet(idx),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              topic.title,
+                              style: const TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600),
+                            ),
+                            Text(
+                              topic.actions.isEmpty
+                                  ? 'Toque nos 3 pontinhos (⋮) para escolher ações'
+                                  : 'Ações: ${topic.actions.join(", ")}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: topic.actions.isEmpty
+                                    ? AppColors.textMuted
+                                    : AppColors.green,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert, size: 20),
+                      color: AppColors.surface,
+                      onSelected: (choice) {
+                        if (choice == 'actions') {
+                          _pickActionsSheet(idx);
+                        } else if (choice == 'custom') {
+                          _addCustomActionToTopic(idx);
+                        } else if (choice == 'remove') {
+                          final list =
+                              List<QuestionTopic>.from(widget.answer.topics)
+                                ..removeAt(idx);
+                          _syncAndEmit(list);
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'actions',
+                          child: Row(
+                            children: [
+                              Icon(Icons.playlist_add_check, size: 18),
+                              SizedBox(width: 8),
+                              Text('Sugestões e ações escolhidas'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'custom',
+                          child: Row(
+                            children: [
+                              Icon(Icons.add_circle_outline, size: 18),
+                              SizedBox(width: 8),
+                              Text('Criar outra ação'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'remove',
+                          child: Row(
+                            children: [
+                              Icon(Icons.delete_outline,
+                                  size: 18, color: AppColors.red),
+                              SizedBox(width: 8),
+                              Text('Remover tópico'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+
+          // 4. FOTO, OBSERVAÇÃO, RESPONSÁVEL E PRAZO
           Row(
             children: [
               TextButton.icon(
@@ -387,15 +678,14 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
               ),
               const Spacer(),
               TextButton.icon(
-                onPressed: () =>
-                    setState(() => _manualExpand = !_manualExpand),
+                onPressed: () => setState(() => _showExtras = !_showExtras),
                 icon: Icon(
-                  showDetails
-                      ? Icons.keyboard_arrow_up
-                      : Icons.edit_note,
+                  _showExtras ? Icons.keyboard_arrow_up : Icons.edit_note,
                   size: 18,
                 ),
-                label: Text(showDetails ? 'Ocultar detalhes' : 'Detalhes / Ação'),
+                label: Text(_showExtras
+                    ? 'Ocultar obs./prazo'
+                    : 'Obs., Responsável e Prazo'),
               ),
             ],
           ),
@@ -412,48 +702,7 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
                 ),
               ),
             ),
-          if (showDetails) ...[
-            const Divider(height: 16),
-            if (ans.compliance.needsAction)
-              Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: ans.compliance.color.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  'Desvio identificado (${ans.compliance.label}): descreva o problema e escolha uma ação abaixo.',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ),
-            TextField(
-              controller: _problemCtrl,
-              onChanged: (v) => widget.onChanged(
-                ans.copyWith(problemDescription: v, hasRecordedProblem: true),
-              ),
-              decoration: const InputDecoration(
-                labelText: 'Problema (o que está errado)',
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 10),
-            ExpandableActionBar(
-              title: 'Sugestões e Ação Escolhida',
-              options: options,
-              selectedOptions: selectedSet,
-              accentColor: widget.category.color,
-              onChanged: (sel, custSel, custTxt) {
-                final all = [
-                  ...sel,
-                  if (custSel && custTxt.trim().isNotEmpty) custTxt.trim(),
-                ];
-                widget.onChanged(
-                  ans.copyWith(chosenAction: all.join(', ')),
-                );
-              },
-            ),
-            const SizedBox(height: 10),
+          if (_showExtras) ...[
             TextField(
               controller: _obsCtrl,
               onChanged: (v) =>
@@ -463,7 +712,7 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
                 isDense: true,
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -499,18 +748,56 @@ class _QuestionAuditCardState extends State<_QuestionAuditCard>
               ],
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              children: TaskStatus.values.map((st) {
-                return ChoiceChip(
-                  label: Text(st.label, style: const TextStyle(fontSize: 11)),
-                  selected: ans.actionStatus == st,
-                  onSelected: (_) =>
-                      widget.onChanged(ans.copyWith(actionStatus: st)),
-                );
-              }).toList(),
-            ),
           ],
+
+          // 5. STATUS (PENDENTE / EM ANDAMENTO / CONCLUÍDO)
+          const Divider(height: 14),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: TaskStatus.values.map((st) {
+              return ChoiceChip(
+                label: Text(st.label, style: const TextStyle(fontSize: 11)),
+                selected: ans.actionStatus == st,
+                selectedColor: AppColors.blue,
+                onSelected: (_) =>
+                    widget.onChanged(ans.copyWith(actionStatus: st)),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 8),
+
+          // 6. CONFORME / PARCIAL / NÃO CONFORME / NÃO APLICÁVEL (ABAIXO DE PENDENTE...)
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: AnswerCompliance.values.map((c) {
+              final selected = ans.compliance == c;
+              return ChoiceChip(
+                label: Text(
+                  c.label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: selected ? Colors.white : Colors.white70,
+                  ),
+                ),
+                selected: selected,
+                selectedColor: c.color,
+                onSelected: (_) {
+                  widget.onChanged(
+                    ans.copyWith(
+                      compliance: c,
+                      hasRecordedProblem:
+                          c.needsAction || ans.topics.isNotEmpty,
+                      responsible: _respCtrl.text.trim(),
+                      dueDate: ans.dueDate ??
+                          DateTime.now().add(const Duration(days: 7)),
+                    ),
+                  );
+                },
+              );
+            }).toList(),
+          ),
         ],
       ),
     );
